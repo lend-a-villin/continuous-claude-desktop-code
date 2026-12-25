@@ -55,7 +55,15 @@ mod win {
     const LIST_CLASS: &str = "CCDC.NamesList";
     pub const LIST: i32 = 50;
     pub const FIRST_EDIT: i32 = 100;
+    // sizes at 100% display scaling
+    const PAD: i32 = 16;
+    const LABEL_W: i32 = 290;
+    const EDIT_W: i32 = 210;
     const ROW_H: i32 = 34;
+    const HINT_H: i32 = 40;
+    const BUTTON_W: i32 = 100;
+    const BAR_W: i32 = 28; // room for the scroll bar
+    const AROUND_H: i32 = PAD + HINT_H + 8 + 30 + PAD + 40; // everything but the list; 40 = title bar and borders
     const MAX_SCREEN_PERCENT: i32 = 80; // the window grows to this part of the screen height, then the list scrolls
     const MAX_NAME: usize = 60;
     static OPEN: AtomicBool = AtomicBool::new(false);
@@ -168,6 +176,15 @@ mod win {
         mi.rcWork
     }
 
+    /// Label width and lines shown at a time (at 100% scaling) for a screen of this many
+    /// pixels: high resolutions show more lines, low ones or high scaling fewer.
+    fn layout(screen_w: i32, screen_h: i32, dpi: i32, accounts: i32) -> (i32, i32) {
+        let (w, h) = (screen_w * 96 / dpi, screen_h * 96 / dpi);
+        let label_w = (w - 2 * PAD - EDIT_W - BAR_W - 20).clamp(100, LABEL_W); // 20 = window borders
+        let fit = ((h * MAX_SCREEN_PERCENT / 100 - AROUND_H) / ROW_H).max(1);
+        (label_w, accounts.min(fit))
+    }
+
     unsafe fn show(texts: &Texts, rows: &[Row]) -> Option<Names> {
         let inst = GetModuleHandleW(null());
         let class = wide(CLASS);
@@ -207,18 +224,9 @@ mod win {
         let bold = CreateFontIndirectW(&ncm.lfMessageFont);
 
         // layout: hint, then the list with a label + text box per account, then buttons
-        const PAD: i32 = 16;
-        const LABEL_W: i32 = 290;
-        const EDIT_W: i32 = 210;
-        const HINT_H: i32 = 40;
-        const BUTTON_W: i32 = 100;
-        let screen_h = (work.bottom - work.top) * 96 / dpi as i32;
-        let around = PAD + HINT_H + 8 + 30 + PAD + 40; // everything but the list; 40 = title bar and borders
-        let fit = ((screen_h * MAX_SCREEN_PERCENT / 100 - around) / ROW_H).max(1) as usize;
-        let lines = rows.len().min(fit);
-        let scrolls = rows.len() > lines;
-        let lines = lines as i32;
-        let list_w = LABEL_W + EDIT_W + if scrolls { 28 } else { 0 }; // room for the scroll bar
+        let (label_w, lines) = layout(work.right - work.left, work.bottom - work.top, dpi as i32, rows.len() as i32);
+        let scrolls = rows.len() as i32 > lines;
+        let list_w = label_w + EDIT_W + if scrolls { BAR_W } else { 0 };
         let width = PAD + list_w + PAD;
         let buttons_y = PAD + HINT_H + lines * ROW_H + 8;
         let height = buttons_y + 30 + PAD;
@@ -259,7 +267,7 @@ mod win {
         let mut edits = Vec::new();
         for (i, r) in rows.iter().enumerate() {
             let y = i as i32 * ROW_H;
-            let label = add(list, "STATIC", &r.label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, -1, 0, y + 4, LABEL_W - 8, 20);
+            let label = add(list, "STATIC", &r.label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, -1, 0, y + 4, label_w - 8, 20);
             if r.current {
                 SendMessageW(label, WM_SETFONT, bold as usize, 1);
             }
@@ -270,7 +278,7 @@ mod win {
                 WS_TABSTOP | ES_AUTOHSCROLL as u32,
                 WS_EX_CLIENTEDGE,
                 FIRST_EDIT + i as i32,
-                LABEL_W,
+                label_w,
                 y,
                 EDIT_W,
                 25,
@@ -345,6 +353,32 @@ mod win {
                 GetWindowRect(hwnd, &mut r);
                 r
             }
+        }
+
+        #[test]
+        fn fits_every_screen() {
+            // usable screen size in pixels (less a taskbar of 48 at 100%), scaling in percent
+            for (w, h) in [(800, 600), (1024, 768), (1366, 768), (1920, 1080), (2560, 1440), (3840, 2160), (1080, 1920), (7680, 4320)] {
+                for scale in [100, 125, 150, 175, 200, 250, 300, 400] {
+                    if w * 100 / scale < 480 || h * 100 / scale < 400 {
+                        continue; // Windows does not offer scaling this large for the screen
+                    }
+                    let work_h = h - 48 * scale / 100;
+                    for n in [1, 5, 12, 60, 300] {
+                        let (label_w, lines) = layout(w, work_h, 96 * scale / 100, n);
+                        let what = format!("{w}x{h} at {scale}%, {n} accounts: label {label_w}, {lines} lines");
+                        let width = (2 * PAD + label_w + EDIT_W + BAR_W + 16) * scale / 100;
+                        let height = (AROUND_H + lines * ROW_H) * scale / 100;
+                        assert!(width <= w && height <= work_h, "{what}");
+                        assert!(lines >= n.min(3) && label_w >= 150, "{what}");
+                        // scrolls only when the screen's height is used up
+                        assert!(lines == n || (height + ROW_H * scale / 100) * 100 > work_h * (MAX_SCREEN_PERCENT - 2), "{what}");
+                    }
+                }
+            }
+            assert_eq!(layout(1920, 1032, 96, 60), (LABEL_W, 19));
+            assert_eq!(layout(3840, 2112, 96, 60), (LABEL_W, 45));
+            assert_eq!(layout(3840, 2064, 192, 60), (LABEL_W, 19)); // 4K at 200% is as roomy as 1080p
         }
 
         // one test: only one window can be open at a time
