@@ -124,6 +124,7 @@ dependencies = [
 name = "ccdc"
 version = "1.1.0"
 dependencies = [
+ "gtk",
  "libc",
  "notify-rust",
  "rfd",

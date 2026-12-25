@@ -116,7 +116,7 @@ Un **C** orange apparaît dans la zone de notification ou la barre des menus (gr
 | Élément du menu | Rôle |
 | --- | --- |
 | Ligne d'état | Indique si CCDC surveille les connexions et les déconnexions |
-| Lignes d'heure de connexion | Une ligne par compte déconnecté indiquant depuis combien de temps il s'est connecté (par ex. « connecté il y a 2 h 13 min »), pour estimer où il en est dans la fenêtre d'utilisation de 5 heures de Claude |
+| Lignes d'heure de connexion | Une ligne par compte déconnecté indiquant depuis combien de temps il s'est connecté (par ex. « connecté il y a 2 h 13 min »), pour estimer où il en est dans la fenêtre d'utilisation de 5 heures de Claude. Indique aussi la part des limites de 5 heures et hebdomadaire utilisée par chaque compte la dernière fois qu'il a été vu sur cet ordinateur (d'après l'historique que l'app Claude garde sur l'ordinateur, sans connexion à Internet) et quand une limite atteinte se réinitialise |
 | Synchronisation automatique (détecter connexion/déconnexion) | Active ou désactive la copie et le nettoyage |
 | Déplacer les sessions vers un compte maintenant | Affiché quand « Supprimer les copies après la connexion » est activé. Pour une déconnexion non détectée : regroupe toutes les sessions dans le dossier d'un compte ; demande confirmation si ce compte n'est pas connecté |
 | Synchroniser tous les comptes maintenant | Affiché au même endroit quand « Supprimer les copies après la connexion » est désactivé. Pour une déconnexion non détectée : copie toutes les sessions dans le dossier de chaque compte, comme à la déconnexion |
@@ -126,10 +126,10 @@ Un **C** orange apparaît dans la zone de notification ou la barre des menus (gr
 | Lancer au démarrage de l'ordinateur | Lance CCDC lorsque vous ouvrez votre session sur l'ordinateur |
 | Language | Choisit la langue d'affichage. Cet élément est toujours affiché en anglais ; chaque langue du sous-menu est écrite dans cette langue |
 | Afficher le journal | Ouvre le fichier `watch.log` de CCDC |
-| Nommer les comptes (ccdc.json) | Ouvre le fichier de réglages pour donner aux comptes des noms lisibles |
+| Nommer les comptes… | Ouvre une fenêtre pour donner aux comptes des noms reconnaissables |
 | Quitter | Retire l'icône ; si une copie est en cours, attend d'abord qu'elle se termine |
 
-Des notifications s'affichent quand la copie commence (avec la durée estimée), quand elle est terminée, quand une connexion est détectée et quand le nettoyage est terminé. Plus la vitesse est lente, plus la copie dure : la personne suivante doit donc attendre la notification « Copie terminée », ou laisser passer à peu près la durée estimée, avant de se connecter.
+Une seule notification s'affiche, quand la copie est terminée ou quand elle a échoué. Plus la vitesse est lente, plus la copie dure : la personne suivante doit donc attendre la notification « Copie terminée », ou laisser passer à peu près la durée estimée, avant de se connecter.
 
 L'estimation est calculée d'après l'état actuel des dossiers et les vitesses de copie et de suppression mesurées sur cet ordinateur (enregistrées dans `state.json`, dans le dossier de CCDC).
 

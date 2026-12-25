@@ -1,0 +1,338 @@
+// The "Name accounts" window: one text box per account.
+//   - Windows: a plain Win32 window on its own thread
+//   - macOS: osascript dialogs (pick an account, type its name)
+//   - Linux: a GTK dialog (the tray already uses GTK)
+// `save` gets (account ID, name) pairs when the user saves; nothing is called on cancel.
+
+pub struct Texts {
+    pub title: String,
+    pub hint: String,
+    pub save: String,
+    pub cancel: String,
+    /// right-to-left language (Arabic); only the Windows window needs to be told
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub rtl: bool,
+}
+
+#[derive(Clone)]
+pub struct Row {
+    pub account: String,
+    pub label: String,
+    pub name: String,
+}
+
+pub type Names = Vec<(String, String)>;
+
+#[cfg(windows)]
+pub fn open(texts: Texts, rows: Vec<Row>, save: impl Fn(Names) + Send + 'static) {
+    std::thread::spawn(move || {
+        if let Some(names) = win::ask(&texts, &rows) {
+            save(names);
+        }
+    });
+}
+
+#[cfg(windows)]
+mod win {
+    use super::{Names, Row, Texts};
+    use std::ptr::{null, null_mut};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreateFontIndirectW, DeleteObject, GetMonitorInfoW, MonitorFromPoint, COLOR_BTNFACE, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow, SystemParametersInfoForDpi};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    pub const CLASS: &str = "CCDC.Names";
+    pub const FIRST_EDIT: i32 = 100;
+    const MAX_NAME: usize = 60;
+    static OPEN: AtomicBool = AtomicBool::new(false);
+
+    pub fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    // Save and Cancel end the message loop; `ask` then reads the text boxes and destroys the window.
+    unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        match msg {
+            WM_COMMAND if (w & 0xffff) as i32 == IDOK => PostQuitMessage(1),
+            WM_COMMAND if (w & 0xffff) as i32 == IDCANCEL => PostQuitMessage(0),
+            WM_CLOSE => PostQuitMessage(0),
+            _ => return DefWindowProcW(hwnd, msg, w, l),
+        }
+        0
+    }
+
+    /// Shows the window and waits; None = cancelled, or already open (that one comes to the front).
+    pub fn ask(texts: &Texts, rows: &[Row]) -> Option<Names> {
+        if OPEN.swap(true, Ordering::SeqCst) {
+            unsafe {
+                let hwnd = FindWindowW(wide(CLASS).as_ptr(), null());
+                if !hwnd.is_null() {
+                    SetForegroundWindow(hwnd);
+                }
+            }
+            return None;
+        }
+        let names = unsafe { show(texts, rows) };
+        OPEN.store(false, Ordering::SeqCst);
+        names
+    }
+
+    unsafe fn show(texts: &Texts, rows: &[Row]) -> Option<Names> {
+        let inst = GetModuleHandleW(null());
+        let class = wide(CLASS);
+        let mut wc: WNDCLASSW = std::mem::zeroed();
+        wc.lpfnWndProc = Some(proc);
+        wc.hInstance = inst;
+        wc.hIcon = LoadIconW(inst, 1usize as *const u16); // the program's own icon
+        wc.hCursor = LoadCursorW(null_mut(), IDC_ARROW);
+        wc.hbrBackground = (COLOR_BTNFACE + 1) as usize as _;
+        wc.lpszClassName = class.as_ptr();
+        RegisterClassW(&wc); // fails harmlessly the second time
+
+        // on the screen with the pointer, where the menu was
+        let mut pt: POINT = std::mem::zeroed();
+        GetCursorPos(&mut pt);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
+        let work = mi.rcWork;
+
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+        let ex = WS_EX_CONTROLPARENT | if texts.rtl { WS_EX_LAYOUTRTL } else { 0 };
+        let title = wide(&texts.title);
+        let hwnd = CreateWindowExW(
+            ex, class.as_ptr(), title.as_ptr(), style, work.left, work.top, 100, 100, null_mut(), null_mut(), inst, null(),
+        );
+        if hwnd.is_null() {
+            crate::core::log("could not open the account names window");
+            return None;
+        }
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        let px = |v: i32| v * dpi as i32 / 96;
+
+        let mut ncm: NONCLIENTMETRICSW = std::mem::zeroed();
+        ncm.cbSize = std::mem::size_of::<NONCLIENTMETRICSW>() as u32;
+        SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &mut ncm as *mut _ as *mut _, 0, dpi);
+        let font = CreateFontIndirectW(&ncm.lfMessageFont);
+
+        // layout: hint, then rows of label + text box (more columns when the screen is too low), then buttons
+        const PAD: i32 = 16;
+        const LABEL_W: i32 = 230;
+        const EDIT_W: i32 = 210;
+        const ROW_H: i32 = 34;
+        const HINT_H: i32 = 40;
+        const BUTTON_W: i32 = 100;
+        let column_w = LABEL_W + EDIT_W + PAD;
+        let screen_h = (work.bottom - work.top) * 96 / dpi as i32;
+        let per_column = ((screen_h - HINT_H - 160) / ROW_H).max(1) as usize;
+        let columns = rows.len().div_ceil(per_column).max(1) as i32;
+        let lines = rows.len().min(per_column) as i32;
+        let width = PAD + columns * column_w;
+        let buttons_y = PAD + HINT_H + lines * ROW_H + 8;
+        let height = buttons_y + 30 + PAD;
+
+        let add = |class: &str, text: &str, style: u32, ex: u32, id: i32, x: i32, y: i32, w: i32, h: i32| -> HWND {
+            let c = CreateWindowExW(
+                ex,
+                wide(class).as_ptr(),
+                wide(text).as_ptr(),
+                WS_CHILD | WS_VISIBLE | style,
+                px(x),
+                px(y),
+                px(w),
+                px(h),
+                hwnd,
+                id as usize as _,
+                inst,
+                null(),
+            );
+            SendMessageW(c, WM_SETFONT, font as usize, 1);
+            c
+        };
+        const SS_NOPREFIX: u32 = 0x80;
+        const SS_ENDELLIPSIS: u32 = 0x4000;
+        const EM_SETLIMITTEXT: u32 = 0xc5;
+        const EM_SETSEL: u32 = 0xb1;
+        add("STATIC", &texts.hint, SS_NOPREFIX, 0, -1, PAD, PAD, width - 2 * PAD, HINT_H - 4);
+        let mut edits = Vec::new();
+        for (i, r) in rows.iter().enumerate() {
+            let x = PAD + (i / per_column) as i32 * column_w;
+            let y = PAD + HINT_H + (i % per_column) as i32 * ROW_H;
+            add("STATIC", &r.label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, -1, x, y + 4, LABEL_W - 8, 20);
+            let e = add(
+                "EDIT", &r.name, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, FIRST_EDIT + i as i32, x + LABEL_W, y, EDIT_W, 25,
+            );
+            SendMessageW(e, EM_SETLIMITTEXT, MAX_NAME, 0);
+            edits.push(e);
+        }
+        let x = width - PAD - 2 * BUTTON_W - 8;
+        add("BUTTON", &texts.save, WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK, x, buttons_y, BUTTON_W, 30);
+        add("BUTTON", &texts.cancel, WS_TABSTOP, 0, IDCANCEL, x + BUTTON_W + 8, buttons_y, BUTTON_W, 30);
+
+        let mut r = RECT { left: 0, top: 0, right: px(width), bottom: px(height) };
+        AdjustWindowRectExForDpi(&mut r, style, 0, ex, dpi);
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let left = work.left + ((work.right - work.left - w) / 2).max(0);
+        let top = work.top + ((work.bottom - work.top - h) / 2).max(0);
+        SetWindowPos(hwnd, null_mut(), left, top, w, h, SWP_NOZORDER);
+        ShowWindow(hwnd, SW_SHOWNORMAL);
+        SetForegroundWindow(hwnd);
+        if let Some(e) = edits.first() {
+            SetFocus(*e);
+            SendMessageW(*e, EM_SETSEL, 0, -1);
+        }
+
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            // Tab, Enter (save) and Esc (cancel)
+            if IsDialogMessageW(hwnd, &msg) == 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        let saved = msg.message == WM_QUIT && msg.wParam == 1;
+        let names = saved.then(|| {
+            rows.iter()
+                .zip(&edits)
+                .map(|(r, e)| {
+                    let mut buf = [0u16; MAX_NAME + 1];
+                    let n = GetWindowTextW(*e, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+                    (r.account.clone(), String::from_utf16_lossy(&buf[..n]).trim().to_string())
+                })
+                .collect()
+        });
+        DestroyWindow(hwnd);
+        DeleteObject(font as _);
+        names
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::time::Duration;
+
+        #[test]
+        fn names_window_saves_and_cancels() {
+            let row = |a: &str, name: &str| Row { account: a.into(), label: a.into(), name: name.into() };
+            for (button, want) in [(IDOK, Some("새 이름")), (IDCANCEL, None)] {
+                let t = std::thread::spawn(move || {
+                    let texts = Texts { title: "t".into(), hint: "h".into(), save: "s".into(), cancel: "c".into(), rtl: false };
+                    ask(&texts, &[row("a", "old"), row("b", "kept")])
+                });
+                // wait until the last control (Cancel) is there
+                let mut hwnd = null_mut();
+                for _ in 0..100 {
+                    std::thread::sleep(Duration::from_millis(50));
+                    unsafe {
+                        hwnd = FindWindowW(wide(CLASS).as_ptr(), null());
+                        if !hwnd.is_null() && IsWindowVisible(hwnd) != 0 {
+                            break;
+                        }
+                    }
+                }
+                assert!(!hwnd.is_null(), "the window did not open");
+                unsafe {
+                    SendMessageW(GetDlgItem(hwnd, FIRST_EDIT), WM_SETTEXT, 0, wide(" 새 이름 ").as_ptr() as isize);
+                    PostMessageW(hwnd, WM_COMMAND, button as usize, 0);
+                }
+                let got = t.join().unwrap();
+                assert_eq!(got, want.map(|n| vec![("a".to_string(), n.to_string()), ("b".to_string(), "kept".to_string())]));
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn open(texts: Texts, mut rows: Vec<Row>, save: impl Fn(Names) + Send + 'static) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    // texts are passed as arguments, never put into the script
+    const PICK: &str = "on run argv\nactivate\n\
+        set r to choose from list (items 3 thru -1 of argv) with title (item 1 of argv) with prompt (item 2 of argv)\n\
+        if r is false then return \"\"\nreturn item 1 of r\nend run";
+    const TYPE: &str = "on run argv\nactivate\n\
+        set r to display dialog (item 2 of argv) default answer (item 3 of argv) with title (item 1 of argv) \
+        buttons {item 5 of argv, item 4 of argv} default button 2 cancel button 1\nreturn text returned of r\nend run";
+    fn script(code: &str, args: &[&str]) -> Option<String> {
+        let out = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(code).args(args).output().ok()?;
+        // cancelling a dialog ends the script with an error
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+    if rows.is_empty() || OPEN.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        loop {
+            let lines: Vec<String> = rows
+                .iter()
+                .enumerate()
+                .map(|(i, r)| format!("{}. {}{}{}", i + 1, r.label, if r.name.is_empty() { "" } else { "  ·  " }, r.name))
+                .collect();
+            let mut args = vec![texts.title.as_str(), texts.hint.as_str()];
+            args.extend(lines.iter().map(String::as_str));
+            let Some(line) = script(PICK, &args) else { break };
+            let Some(i) = line.split('.').next().and_then(|n| n.parse::<usize>().ok()) else { break };
+            let Some(row) = rows.get_mut(i.wrapping_sub(1)) else { break };
+            if let Some(name) = script(TYPE, &[&texts.title, &row.label, &row.name, &texts.save, &texts.cancel]) {
+                row.name = name;
+                save(vec![(row.account.clone(), row.name.clone())]);
+            }
+        }
+        OPEN.store(false, Ordering::SeqCst);
+    });
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn open(texts: Texts, rows: Vec<Row>, save: impl Fn(Names) + Send + 'static) {
+    use gtk::prelude::*;
+    use std::cell::RefCell;
+    thread_local!(static OPEN: RefCell<Option<gtk::Dialog>> = const { RefCell::new(None) });
+    if let Some(d) = OPEN.with(|o| o.borrow().clone()) {
+        d.present();
+        return;
+    }
+    let d = gtk::Dialog::new();
+    d.set_title(&texts.title);
+    d.add_button(&texts.cancel, gtk::ResponseType::Cancel);
+    d.add_button(&texts.save, gtk::ResponseType::Accept);
+    d.set_default_response(gtk::ResponseType::Accept);
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(8);
+    grid.set_column_spacing(12);
+    grid.set_border_width(12);
+    let hint = gtk::Label::new(Some(&texts.hint));
+    hint.set_line_wrap(true);
+    hint.set_xalign(0.0);
+    grid.attach(&hint, 0, 0, 2, 1);
+    let mut entries = Vec::new();
+    for (i, r) in rows.into_iter().enumerate() {
+        let label = gtk::Label::new(Some(&r.label));
+        label.set_xalign(0.0);
+        let entry = gtk::Entry::new();
+        entry.set_text(&r.name);
+        entry.set_max_length(60);
+        entry.set_activates_default(true);
+        grid.attach(&label, 0, i as i32 + 1, 1, 1);
+        grid.attach(&entry, 1, i as i32 + 1, 1, 1);
+        entries.push((r.account, entry));
+    }
+    d.content_area().add(&grid);
+    d.connect_response(move |d, response| {
+        if response == gtk::ResponseType::Accept {
+            save(entries.iter().map(|(a, e)| (a.clone(), e.text().trim().to_string())).collect());
+        }
+        OPEN.with(|o| o.borrow_mut().take());
+        #[allow(unused_unsafe)]
+        unsafe {
+            d.destroy()
+        };
+    });
+    d.show_all();
+    d.present();
+    OPEN.with(|o| *o.borrow_mut() = Some(d));
+}

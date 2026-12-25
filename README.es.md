@@ -116,7 +116,7 @@ Aparece una **C** naranja en el área de notificación o en la barra de menús (
 | Elemento del menú | Qué hace |
 | --- | --- |
 | Línea de estado | Indica si CCDC está vigilando los inicios y cierres de sesión |
-| Líneas de hora de inicio de sesión | Una línea por cada cuenta sin sesión iniciada con cuánto hace que inició sesión (p. ej., "inició sesión hace 2 h 13 min"), para estimar en qué punto está de la ventana de uso de 5 horas de Claude |
+| Líneas de hora de inicio de sesión | Una línea por cada cuenta sin sesión iniciada con cuánto hace que inició sesión (p. ej., "inició sesión hace 2 h 13 min"), para estimar en qué punto está de la ventana de uso de 5 horas de Claude. También muestra qué parte de los límites de 5 horas y semanal había usado cada cuenta la última vez que se vio en este equipo (según el historial de uso que la app de Claude guarda en el equipo, sin conexión a internet) y cuándo se restablece un límite alcanzado |
 | Sincronización automática (detectar inicio/cierre de sesión) | Activa o desactiva la copia y la limpieza |
 | Mover las sesiones a una cuenta ahora | Aparece cuando "Eliminar las copias tras iniciar sesión" está activado. Para cuando no se detectó un cierre de sesión: reúne todas las sesiones en la carpeta de una cuenta; pide confirmación primero si esa cuenta no tiene la sesión iniciada |
 | Sincronizar todas las cuentas ahora | Aparece en el mismo lugar cuando "Eliminar las copias tras iniciar sesión" está desactivado. Para cuando no se detectó un cierre de sesión: copia todas las sesiones a la carpeta de cada cuenta, igual que al cerrar sesión |
@@ -126,10 +126,10 @@ Aparece una **C** naranja en el área de notificación o en la barra de menús (
 | Iniciar con el equipo | Inicia CCDC al iniciar sesión en el equipo |
 | Language | Elige el idioma de la interfaz. Este elemento siempre aparece en inglés; cada idioma del submenú está escrito en ese idioma |
 | Ver registro | Abre el `watch.log` de CCDC |
-| Poner nombre a las cuentas (ccdc.json) | Abre el archivo de ajustes para dar a las cuentas nombres legibles |
+| Poner nombre a las cuentas… | Abre una ventana para dar a las cuentas nombres reconocibles |
 | Salir | Quita el icono; si hay una copia en curso, espera a que termine |
 
-Se muestran notificaciones cuando empieza la copia (con el tiempo estimado), cuando termina, cuando se detecta un inicio de sesión y cuando termina la limpieza. Con una velocidad más baja, la copia tarda más, así que la siguiente persona debe esperar a la notificación «Copia terminada», o aproximadamente el tiempo estimado, antes de iniciar sesión.
+Se muestra una sola notificación, cuando la copia termina o cuando falla. Con una velocidad más baja, la copia tarda más, así que la siguiente persona debe esperar a la notificación «Copia terminada», o aproximadamente el tiempo estimado, antes de iniciar sesión.
 
 La estimación se calcula a partir del estado actual de las carpetas y de las velocidades de copia y eliminación medidas en este equipo (se guardan en `state.json`, en la carpeta de CCDC).
 

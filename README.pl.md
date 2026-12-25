@@ -116,7 +116,7 @@ W obszarze powiadomień lub na pasku menu pojawia się pomarańczowa litera **C*
 | Pozycja menu | Działanie |
 | --- | --- |
 | Wiersz stanu | Pokazuje, czy CCDC obserwuje logowania i wylogowania |
-| Wiersze czasu logowania | Po jednym wierszu na każde wylogowane konto z tym, ile czasu minęło od jego zalogowania (np. „zalogowano 2 godz. 13 min temu”), aby ocenić, gdzie jest w 5-godzinnym oknie limitu Claude |
+| Wiersze czasu logowania | Po jednym wierszu na każde wylogowane konto z tym, ile czasu minęło od jego zalogowania (np. „zalogowano 2 godz. 13 min temu”), aby ocenić, gdzie jest w 5-godzinnym oknie limitu Claude. Pokazuje też, jaką część limitu 5-godzinnego i tygodniowego wykorzystało każde konto, gdy ten komputer widział je ostatnio (z historii użycia, którą aplikacja Claude przechowuje na komputerze, bez połączenia z internetem), oraz kiedy osiągnięty limit się zresetuje |
 | Automatyczna synchronizacja (wykrywaj logowanie/wylogowanie) | Włącza lub wyłącza kopiowanie i porządki |
 | Przenieś sesje do konta teraz | Widoczne, gdy „Usuwaj kopie po zalogowaniu” jest włączone. Na wypadek niewykrytego wylogowania: zbiera wszystkie sesje w folderze jednego konta; prosi o potwierdzenie, jeśli to konto nie jest zalogowane |
 | Synchronizuj wszystkie konta teraz | Widoczne w tym samym miejscu, gdy „Usuwaj kopie po zalogowaniu” jest wyłączone. Na wypadek niewykrytego wylogowania: kopiuje wszystkie sesje do folderu każdego konta, tak jak przy wylogowaniu |
@@ -126,10 +126,10 @@ W obszarze powiadomień lub na pasku menu pojawia się pomarańczowa litera **C*
 | Uruchamiaj razem z komputerem | Uruchamia CCDC, gdy logujesz się do komputera |
 | Language | Wybór języka wyświetlania. Ta pozycja jest zawsze podpisana po angielsku; każdy język w podmenu jest zapisany w tym języku |
 | Pokaż dziennik | Otwiera plik `watch.log` CCDC |
-| Nazwij konta (ccdc.json) | Otwiera plik ustawień, aby nadać kontom czytelne nazwy |
+| Nazwij konta… | Otwiera okno, w którym można nadać kontom czytelne nazwy |
 | Zakończ | Usuwa ikonę; jeśli trwa kopiowanie, najpierw czeka na jego zakończenie |
 
-Powiadomienia pojawiają się, gdy zaczyna się kopiowanie (z szacowanym czasem), gdy się kończy, gdy wykryto logowanie i gdy kończą się porządki. Przy wolniejszej szybkości kopiowanie trwa dłużej, dlatego następna osoba powinna poczekać na powiadomienie „Kopiowanie zakończone” (albo odczekać mniej więcej szacowany czas) i dopiero wtedy się zalogować.
+Pojawia się tylko jedno powiadomienie: gdy kopiowanie się zakończy albo gdy się nie powiedzie. Przy wolniejszej szybkości kopiowanie trwa dłużej, dlatego następna osoba powinna poczekać na powiadomienie „Kopiowanie zakończone” (albo odczekać mniej więcej szacowany czas) i dopiero wtedy się zalogować.
 
 Szacunek jest liczony na podstawie bieżącego stanu folderów oraz szybkości kopiowania i usuwania zmierzonych na tym komputerze (zapisanych w pliku `state.json` w folderze CCDC).
 

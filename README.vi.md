@@ -116,7 +116,7 @@ Một chữ **C** màu cam xuất hiện trong vùng thông báo hoặc trên th
 | Mục menu | Chức năng |
 | --- | --- |
 | Dòng trạng thái | Cho biết CCDC có đang theo dõi đăng nhập và đăng xuất hay không |
-| Dòng thời điểm đăng nhập | Mỗi tài khoản đã đăng xuất một dòng cho biết đã đăng nhập bao lâu trước (ví dụ "đăng nhập 2 giờ 13 phút trước"), giúp ước đoán tài khoản đang ở đâu trong khung sử dụng 5 giờ của Claude |
+| Dòng thời điểm đăng nhập | Mỗi tài khoản đã đăng xuất một dòng cho biết đã đăng nhập bao lâu trước (ví dụ "đăng nhập 2 giờ 13 phút trước"), giúp ước đoán tài khoản đang ở đâu trong khung sử dụng 5 giờ của Claude. Cũng cho biết mỗi tài khoản đã dùng bao nhiêu giới hạn 5 giờ và giới hạn tuần vào lần cuối máy này thấy (từ lịch sử sử dụng mà ứng dụng Claude lưu trên máy, không kết nối internet), và khi nào giới hạn đã chạm được đặt lại |
 | Tự động đồng bộ (phát hiện đăng nhập/đăng xuất) | Bật hoặc tắt việc sao chép và dọn dẹp |
 | Chuyển phiên sang tài khoản ngay | Hiện khi "Xóa bản sao sau khi đăng nhập" bật. Dùng khi việc đăng xuất bị bỏ sót: gom mọi phiên vào thư mục của một tài khoản; hỏi xác nhận nếu tài khoản đó chưa đăng nhập |
 | Đồng bộ mọi tài khoản ngay | Hiện ở cùng vị trí khi "Xóa bản sao sau khi đăng nhập" tắt. Dùng khi việc đăng xuất bị bỏ sót: sao chép mọi phiên vào thư mục của mọi tài khoản, như khi đăng xuất |
@@ -126,10 +126,10 @@ Một chữ **C** màu cam xuất hiện trong vùng thông báo hoặc trên th
 | Khởi động cùng máy tính | Khởi động CCDC khi bạn đăng nhập vào máy tính |
 | Language | Chọn ngôn ngữ hiển thị. Mục này luôn ghi bằng tiếng Anh; mỗi ngôn ngữ trong menu con được viết bằng chính ngôn ngữ đó |
 | Xem nhật ký | Mở `watch.log` của CCDC |
-| Đặt tên cho tài khoản (ccdc.json) | Mở tệp thiết lập để đặt tên dễ nhận biết cho các tài khoản |
+| Đặt tên cho tài khoản… | Mở một cửa sổ để đặt tên dễ nhận biết cho các tài khoản |
 | Thoát | Gỡ biểu tượng; nếu đang sao chép thì đợi sao chép xong |
 
-Thông báo hiện ra khi bắt đầu sao chép (kèm thời gian ước tính), khi sao chép xong, khi phát hiện đăng nhập và khi dọn dẹp xong. Khi đặt tốc độ chậm, việc sao chép mất nhiều thời gian hơn, nên người tiếp theo cần đợi thông báo "Đã sao chép xong", hoặc khoảng thời gian ước tính, rồi mới đăng nhập.
+Chỉ có một thông báo hiện ra: khi sao chép xong hoặc khi sao chép thất bại. Khi đặt tốc độ chậm, việc sao chép mất nhiều thời gian hơn, nên người tiếp theo cần đợi thông báo "Đã sao chép xong", hoặc khoảng thời gian ước tính, rồi mới đăng nhập.
 
 Thời gian ước tính được tính từ trạng thái hiện tại của các thư mục và từ tốc độ sao chép, xóa đo được trên máy này (lưu trong `state.json` ở thư mục của CCDC).
 
