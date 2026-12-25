@@ -12,9 +12,9 @@ Strumento non ufficiale; non affiliato ad Anthropic né approvato da Anthropic.
 
 | Piattaforma | Versione | Stato |
 | --- | --- | --- |
-| Windows | 1.1 | Nuova; provata con la vera app Claude su Windows, dove funziona come descritto (prosegue gli script 0.3) |
-| macOS | 0.2 | Nuova; non ancora provata con la vera app Claude su un Mac |
-| Linux | 0.2 | Nuova; installazione provata su Debian 12, Ubuntu 24.04 e Linux Mint 22, non ancora con la vera app Claude |
+| Windows | 1.2 | Nuova; provata con la vera app Claude su Windows, dove funziona come descritto (prosegue gli script 0.3) |
+| macOS | 0.3 | Nuova; non ancora provata con la vera app Claude su un Mac |
+| Linux | 0.3 | Nuova; installazione provata su Debian 12, Ubuntu 24.04 e Linux Mint 22, non ancora con la vera app Claude |
 
 ## A chi è rivolto
 

@@ -12,9 +12,9 @@ Onofficieel; niet verbonden aan of goedgekeurd door Anthropic.
 
 | Platform | Versie | Status |
 | --- | --- | --- |
-| Windows | 1.1 | Nieuw; getest met de echte Claude-app op Windows, waar hij werkt zoals beschreven (opvolger van de 0.3-scripts) |
-| macOS | 0.2 | Nieuw; nog niet getest met de echte Claude-app op een Mac |
-| Linux | 0.2 | Nieuw; installatie getest op Debian 12, Ubuntu 24.04 en Linux Mint 22, nog niet met de echte Claude-app |
+| Windows | 1.2 | Nieuw; getest met de echte Claude-app op Windows, waar hij werkt zoals beschreven (opvolger van de 0.3-scripts) |
+| macOS | 0.3 | Nieuw; nog niet getest met de echte Claude-app op een Mac |
+| Linux | 0.3 | Nieuw; installatie getest op Debian 12, Ubuntu 24.04 en Linux Mint 22, nog niet met de echte Claude-app |
 
 ## Voor wie CCDC bedoeld is
 

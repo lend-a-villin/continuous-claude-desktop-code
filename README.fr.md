@@ -12,9 +12,9 @@ Outil non officiel, non affilié à Anthropic et non approuvé par Anthropic.
 
 | Plateforme | Version | État |
 | --- | --- | --- |
-| Windows | 1.1 | Nouvelle ; testée avec la vraie application Claude sous Windows, où elle fonctionne comme décrit (prend la suite des scripts 0.3) |
-| macOS | 0.2 | Nouvelle ; pas encore testée avec la vraie application Claude sur un Mac |
-| Linux | 0.2 | Nouvelle ; installation testée sous Debian 12, Ubuntu 24.04 et Linux Mint 22, mais pas encore avec la vraie application Claude |
+| Windows | 1.2 | Nouvelle ; testée avec la vraie application Claude sous Windows, où elle fonctionne comme décrit (prend la suite des scripts 0.3) |
+| macOS | 0.3 | Nouvelle ; pas encore testée avec la vraie application Claude sur un Mac |
+| Linux | 0.3 | Nouvelle ; installation testée sous Debian 12, Ubuntu 24.04 et Linux Mint 22, mais pas encore avec la vraie application Claude |
 
 ## À qui s'adresse CCDC
 

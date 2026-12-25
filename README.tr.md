@@ -12,9 +12,9 @@ Resmî değildir; Anthropic ile bağlantılı değildir ve Anthropic tarafından
 
 | Platform | Sürüm | Durum |
 | --- | --- | --- |
-| Windows | 1.1 | Yeni; Windows'ta gerçek Claude uygulamasıyla denendi ve anlatıldığı gibi çalışıyor (0.3 betiklerinin devamıdır) |
-| macOS | 0.2 | Yeni; henüz bir Mac'te gerçek Claude uygulamasıyla denenmedi |
-| Linux | 0.2 | Yeni; kurulumu Debian 12, Ubuntu 24.04 ve Linux Mint 22'de denendi, gerçek Claude uygulamasıyla henüz denenmedi |
+| Windows | 1.2 | Yeni; Windows'ta gerçek Claude uygulamasıyla denendi ve anlatıldığı gibi çalışıyor (0.3 betiklerinin devamıdır) |
+| macOS | 0.3 | Yeni; henüz bir Mac'te gerçek Claude uygulamasıyla denenmedi |
+| Linux | 0.3 | Yeni; kurulumu Debian 12, Ubuntu 24.04 ve Linux Mint 22'de denendi, gerçek Claude uygulamasıyla henüz denenmedi |
 
 ## Kimin için
 
