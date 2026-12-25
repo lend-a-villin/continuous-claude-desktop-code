@@ -38,12 +38,13 @@ pub fn open(texts: Texts, rows: Vec<Row>, save: impl Fn(Names) + Send + 'static)
 #[cfg(windows)]
 mod win {
     use super::{Names, Row, Texts};
+    use std::cell::Cell;
     use std::ptr::{null, null_mut};
     use std::sync::atomic::{AtomicBool, Ordering};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateFontIndirectW, DeleteObject, GetMonitorInfoW, MapWindowPoints, MonitorFromPoint, UpdateWindow, COLOR_BTNFACE, MONITORINFO,
-        MONITOR_DEFAULTTONEAREST,
+        CreateFontIndirectW, DeleteObject, GetMonitorInfoW, MapWindowPoints, MonitorFromPoint, MonitorFromWindow, UpdateWindow, COLOR_BTNFACE,
+        HFONT, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Controls::SetScrollInfo;
@@ -80,6 +81,21 @@ mod win {
             WM_CLOSE => PostQuitMessage(0),
             // the wheel also scrolls the list while a button has the focus
             WM_MOUSEWHEEL => return SendMessageW(GetDlgItem(hwnd, LIST), msg, w, l),
+            // moved to a screen with another scaling, or the scaling or resolution was changed
+            WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE | WM_DPICHANGED | WM_DISPLAYCHANGE => {
+                if let Some(view) = (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const View).as_ref() {
+                    if msg == WM_DPICHANGED {
+                        // while it is dragged only the scale changes, so that the window stays under the pointer
+                        let at = *(l as *const RECT);
+                        view.arrange((w & 0xffff) as i32, view.label_w.get(), view.lines.get(), |_, _| (at.left, at.top));
+                    } else {
+                        view.dragged.set(msg == WM_ENTERSIZEMOVE);
+                    }
+                    if !view.dragged.get() {
+                        view.fit_screen();
+                    }
+                }
+            }
             _ => return DefWindowProcW(hwnd, msg, w, l),
         }
         0
@@ -166,14 +182,118 @@ mod win {
         names
     }
 
-    /// The usable part (no taskbar) of the screen with the pointer, where the menu was.
-    unsafe fn work_area() -> RECT {
-        let mut pt: POINT = std::mem::zeroed();
-        GetCursorPos(&mut pt);
+    /// The usable part (no taskbar) of a screen.
+    unsafe fn work_area(screen: HMONITOR) -> RECT {
         let mut mi: MONITORINFO = std::mem::zeroed();
         mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
+        GetMonitorInfoW(screen, &mut mi);
         mi.rcWork
+    }
+
+    /// The window's controls, and how they are laid out now.
+    struct View {
+        hwnd: HWND,
+        style: u32,
+        ex: u32,
+        hint: HWND,
+        list: HWND,
+        /// label, text box, signed in now
+        rows: Vec<(HWND, HWND, bool)>,
+        save: HWND,
+        cancel: HWND,
+        fonts: Cell<(HFONT, HFONT)>,
+        dpi: Cell<i32>,
+        label_w: Cell<i32>,
+        lines: Cell<i32>,
+        dragged: Cell<bool>,
+    }
+
+    impl View {
+        /// Sizes and places everything; `place` gives the window's position from its width and height.
+        unsafe fn arrange(&self, dpi: i32, label_w: i32, lines: i32, place: impl Fn(i32, i32) -> (i32, i32)) {
+            let px = |v: i32| v * dpi / 96;
+            let old_dpi = self.dpi.replace(dpi);
+            self.label_w.set(label_w);
+            self.lines.set(lines);
+            if old_dpi != dpi {
+                let mut ncm: NONCLIENTMETRICSW = std::mem::zeroed();
+                ncm.cbSize = std::mem::size_of::<NONCLIENTMETRICSW>() as u32;
+                SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &mut ncm as *mut _ as *mut _, 0, dpi as u32);
+                let font = CreateFontIndirectW(&ncm.lfMessageFont);
+                ncm.lfMessageFont.lfWeight = 700;
+                let bold = CreateFontIndirectW(&ncm.lfMessageFont);
+                for c in [self.hint, self.save, self.cancel] {
+                    SendMessageW(c, WM_SETFONT, font as usize, 1);
+                }
+                for (label, edit, current) in &self.rows {
+                    let label_font = if *current { bold } else { font };
+                    SendMessageW(*label, WM_SETFONT, label_font as usize, 1);
+                    SendMessageW(*edit, WM_SETFONT, font as usize, 1);
+                }
+                self.delete_fonts();
+                self.fonts.set((font, bold));
+            }
+
+            let count = self.rows.len() as i32;
+            let list_w = label_w + EDIT_W + if count > lines { BAR_W } else { 0 };
+            let width = PAD + list_w + PAD;
+            let buttons_y = PAD + HINT_H + lines * ROW_H + 8;
+            let put = |c: HWND, x: i32, y: i32, w: i32, h: i32| {
+                MoveWindow(c, px(x), px(y), px(w), px(h), 1);
+            };
+            put(self.hint, PAD, PAD, width - 2 * PAD, HINT_H - 4);
+            put(self.list, PAD, PAD + HINT_H, list_w, lines * ROW_H);
+            let x = width - PAD - 2 * BUTTON_W - 8;
+            put(self.save, x, buttons_y, BUTTON_W, 30);
+            put(self.cancel, x + BUTTON_W + 8, buttons_y, BUTTON_W, 30);
+
+            // the same account stays at the top of the list; Windows hides the bar when everything fits
+            let mut si = scroll_info(self.list);
+            let (content, page) = (px(count * ROW_H), px(lines * ROW_H));
+            let top = si.nPos * dpi / old_dpi.max(96);
+            let top = top.clamp(0, (content - page).max(0));
+            si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+            si.nMin = 0;
+            si.nMax = content - 1;
+            si.nPage = page as u32;
+            si.nPos = top;
+            SetScrollInfo(self.list, SB_VERT, &si, 1);
+            for (i, (label, edit, _)) in self.rows.iter().enumerate() {
+                let y = px(i as i32 * ROW_H) - top;
+                MoveWindow(*label, 0, y + px(4), px(label_w - 8), px(20), 1);
+                MoveWindow(*edit, px(label_w), y, px(EDIT_W), px(25), 1);
+            }
+
+            let mut r = RECT { left: 0, top: 0, right: px(width), bottom: px(buttons_y + 30 + PAD) };
+            AdjustWindowRectExForDpi(&mut r, self.style, 0, self.ex, dpi as u32);
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            let (x, y) = place(w, h);
+            SetWindowPos(self.hwnd, null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+
+        /// Fits the list to the screen the window is on now.
+        unsafe fn fit_screen(&self) {
+            let work = work_area(MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST));
+            let dpi = self.dpi.get();
+            let (label_w, lines) = layout(work.right - work.left, work.bottom - work.top, dpi, self.rows.len() as i32);
+            if (label_w, lines) == (self.label_w.get(), self.lines.get()) {
+                return;
+            }
+            let mut now: RECT = std::mem::zeroed();
+            GetWindowRect(self.hwnd, &mut now);
+            self.arrange(dpi, label_w, lines, |w, h| {
+                (now.left.min(work.right - w).max(work.left), now.top.min(work.bottom - h).max(work.top))
+            });
+        }
+
+        unsafe fn delete_fonts(&self) {
+            let (font, bold) = self.fonts.replace((null_mut(), null_mut()));
+            for f in [font, bold] {
+                if !f.is_null() {
+                    DeleteObject(f as _);
+                }
+            }
+        }
     }
 
     /// Label width and lines shown at a time (at 100% scaling) for a screen of this many
@@ -201,7 +321,10 @@ mod win {
         wc.lpszClassName = list_class.as_ptr();
         RegisterClassW(&wc);
 
-        let work = work_area();
+        // on the screen with the pointer, where the menu was
+        let mut pt: POINT = std::mem::zeroed();
+        GetCursorPos(&mut pt);
+        let work = work_area(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST));
 
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
         let ex = WS_EX_CONTROLPARENT | if texts.rtl { WS_EX_LAYOUTRTL } else { 0 };
@@ -213,92 +336,65 @@ mod win {
             crate::core::log("could not open the account names window");
             return None;
         }
-        let dpi = GetDpiForWindow(hwnd).max(96);
-        let px = |v: i32| v * dpi as i32 / 96;
 
-        let mut ncm: NONCLIENTMETRICSW = std::mem::zeroed();
-        ncm.cbSize = std::mem::size_of::<NONCLIENTMETRICSW>() as u32;
-        SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &mut ncm as *mut _ as *mut _, 0, dpi);
-        let font = CreateFontIndirectW(&ncm.lfMessageFont);
-        ncm.lfMessageFont.lfWeight = 700;
-        let bold = CreateFontIndirectW(&ncm.lfMessageFont);
-
-        // layout: hint, then the list with a label + text box per account, then buttons
-        let (label_w, lines) = layout(work.right - work.left, work.bottom - work.top, dpi as i32, rows.len() as i32);
-        let scrolls = rows.len() as i32 > lines;
-        let list_w = label_w + EDIT_W + if scrolls { BAR_W } else { 0 };
-        let width = PAD + list_w + PAD;
-        let buttons_y = PAD + HINT_H + lines * ROW_H + 8;
-        let height = buttons_y + 30 + PAD;
-
-        let add = |parent: HWND, class: &str, text: &str, style: u32, ex: u32, id: i32, x: i32, y: i32, w: i32, h: i32| -> HWND {
-            let c = CreateWindowExW(
+        // the controls; `arrange` gives them their size, place and font
+        let add = |parent: HWND, class: &str, text: &str, style: u32, ex: u32, id: i32| -> HWND {
+            CreateWindowExW(
                 ex,
                 wide(class).as_ptr(),
                 wide(text).as_ptr(),
                 WS_CHILD | WS_VISIBLE | style,
-                px(x),
-                px(y),
-                px(w),
-                px(h),
+                0,
+                0,
+                0,
+                0,
                 parent,
                 id as usize as _,
                 inst,
                 null(),
-            );
-            SendMessageW(c, WM_SETFONT, font as usize, 1);
-            c
+            )
         };
         const SS_NOPREFIX: u32 = 0x80;
         const SS_ENDELLIPSIS: u32 = 0x4000;
         const EM_SETLIMITTEXT: u32 = 0xc5;
         const EM_SETSEL: u32 = 0xb1;
-        add(hwnd, "STATIC", &texts.hint, SS_NOPREFIX, 0, -1, PAD, PAD, width - 2 * PAD, HINT_H - 4);
-        let bar = if scrolls { WS_VSCROLL } else { 0 };
-        let list = add(hwnd, LIST_CLASS, "", bar, WS_EX_CONTROLPARENT, LIST, PAD, PAD + HINT_H, list_w, lines * ROW_H);
-        if scrolls {
-            let mut si: SCROLLINFO = std::mem::zeroed();
-            si.cbSize = std::mem::size_of::<SCROLLINFO>() as u32;
-            si.fMask = SIF_RANGE | SIF_PAGE;
-            si.nMax = px(rows.len() as i32 * ROW_H) - 1;
-            si.nPage = px(lines * ROW_H) as u32;
-            SetScrollInfo(list, SB_VERT, &si, 0);
-        }
-        let mut edits = Vec::new();
-        for (i, r) in rows.iter().enumerate() {
-            let y = i as i32 * ROW_H;
-            let label = add(list, "STATIC", &r.label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, -1, 0, y + 4, label_w - 8, 20);
-            if r.current {
-                SendMessageW(label, WM_SETFONT, bold as usize, 1);
-            }
-            let e = add(
-                list,
-                "EDIT",
-                &r.name,
-                WS_TABSTOP | ES_AUTOHSCROLL as u32,
-                WS_EX_CLIENTEDGE,
-                FIRST_EDIT + i as i32,
-                label_w,
-                y,
-                EDIT_W,
-                25,
-            );
-            SendMessageW(e, EM_SETLIMITTEXT, MAX_NAME, 0);
-            edits.push(e);
-        }
-        let x = width - PAD - 2 * BUTTON_W - 8;
-        add(hwnd, "BUTTON", &texts.save, WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK, x, buttons_y, BUTTON_W, 30);
-        add(hwnd, "BUTTON", &texts.cancel, WS_TABSTOP, 0, IDCANCEL, x + BUTTON_W + 8, buttons_y, BUTTON_W, 30);
-
-        let mut r = RECT { left: 0, top: 0, right: px(width), bottom: px(height) };
-        AdjustWindowRectExForDpi(&mut r, style, 0, ex, dpi);
-        let (w, h) = (r.right - r.left, r.bottom - r.top);
-        let left = work.left + ((work.right - work.left - w) / 2).max(0);
-        let top = work.top + ((work.bottom - work.top - h) / 2).max(0);
-        SetWindowPos(hwnd, null_mut(), left, top, w, h, SWP_NOZORDER);
+        let hint = add(hwnd, "STATIC", &texts.hint, SS_NOPREFIX, 0, -1);
+        let list = add(hwnd, LIST_CLASS, "", 0, WS_EX_CONTROLPARENT, LIST);
+        let controls = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let label = add(list, "STATIC", &r.label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, -1);
+                let edit_style = WS_TABSTOP | ES_AUTOHSCROLL as u32;
+                let edit = add(list, "EDIT", &r.name, edit_style, WS_EX_CLIENTEDGE, FIRST_EDIT + i as i32);
+                SendMessageW(edit, EM_SETLIMITTEXT, MAX_NAME, 0);
+                (label, edit, r.current)
+            })
+            .collect();
+        let view = View {
+            hwnd,
+            style,
+            ex,
+            hint,
+            list,
+            rows: controls,
+            save: add(hwnd, "BUTTON", &texts.save, WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK),
+            cancel: add(hwnd, "BUTTON", &texts.cancel, WS_TABSTOP, 0, IDCANCEL),
+            fonts: Cell::new((null_mut(), null_mut())),
+            dpi: Cell::new(0),
+            label_w: Cell::new(0),
+            lines: Cell::new(0),
+            dragged: Cell::new(false),
+        };
+        let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+        let (label_w, lines) = layout(work.right - work.left, work.bottom - work.top, dpi, rows.len() as i32);
+        view.arrange(dpi, label_w, lines, |w, h| {
+            (work.left + ((work.right - work.left - w) / 2).max(0), work.top + ((work.bottom - work.top - h) / 2).max(0))
+        });
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, &view as *const View as isize);
         ShowWindow(hwnd, SW_SHOWNORMAL);
         SetForegroundWindow(hwnd);
-        if let Some(e) = edits.first() {
+        if let Some((_, e, _)) = view.rows.first() {
             SetFocus(*e);
             SendMessageW(*e, EM_SETSEL, 0, -1);
         }
@@ -314,17 +410,17 @@ mod win {
         let saved = msg.message == WM_QUIT && msg.wParam == 1;
         let names = saved.then(|| {
             rows.iter()
-                .zip(&edits)
-                .map(|(r, e)| {
+                .zip(&view.rows)
+                .map(|(r, (_, e, _))| {
                     let mut buf = [0u16; MAX_NAME + 1];
                     let n = GetWindowTextW(*e, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
                     (r.account.clone(), String::from_utf16_lossy(&buf[..n]).trim().to_string())
                 })
                 .collect()
         });
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         DestroyWindow(hwnd);
-        DeleteObject(font as _);
-        DeleteObject(bold as _);
+        view.delete_fonts();
         names
     }
 
@@ -404,10 +500,34 @@ mod win {
                 // the buttons stay below the list, and the window uses the screen's height but not all of it
                 assert!(rect(GetDlgItem(hwnd, IDOK)).top >= rect(list).bottom);
                 assert!(rect(GetDlgItem(hwnd, IDOK)).bottom <= rect(hwnd).bottom);
-                let (work, window) = (work_area(), rect(hwnd));
+                let (work, window) = (work_area(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)), rect(hwnd));
                 let percent = (window.bottom - window.top) * 100 / (work.bottom - work.top);
                 assert!((60..=85).contains(&percent), "window height: {percent}% of the screen");
                 assert!(shown(first) && !shown(last));
+                // to a screen with 150% scaling and back: dropped there, or set in Windows' settings
+                let size = |w: HWND| (rect(w).right - rect(w).left, rect(w).bottom - rect(w).top);
+                let before = (size(hwnd), size(list), size(first));
+                SendMessageW(first, WM_SETTEXT, 0, wide("typed").as_ptr() as isize);
+                let scale = |dpi: usize| {
+                    let at = rect(hwnd);
+                    SendMessageW(hwnd, WM_DPICHANGED, dpi << 16 | dpi, &at as *const RECT as isize);
+                };
+                for dragged in [true, false] {
+                    if dragged {
+                        SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+                    }
+                    scale(144);
+                    if dragged {
+                        assert_eq!(size(list).1, before.1 .1 * 3 / 2); // same lines while dragging
+                        SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+                    }
+                    assert_eq!(size(first), (EDIT_W * 3 / 2, 25 * 3 / 2));
+                    assert!(size(hwnd).1 <= (work.bottom - work.top) * 85 / 100, "too high after the move");
+                    assert!(rect(GetDlgItem(hwnd, IDOK)).bottom <= rect(hwnd).bottom);
+                    assert!(shown(first) && !shown(last));
+                    scale(96);
+                    assert_eq!((size(hwnd), size(list), size(first)), before);
+                }
                 // Tab to the last text box: it scrolls into view
                 let focus = |e: HWND, i: i32| {
                     SendMessageW(list, WM_COMMAND, (EN_SETFOCUS as usize) << 16 | (FIRST_EDIT + i) as usize, e as isize);
@@ -426,7 +546,7 @@ mod win {
             }
             let got = t.join().unwrap().unwrap();
             assert_eq!(got.len(), N as usize);
-            assert_eq!(got[0].1, "n0");
+            assert_eq!(got[0].1, "typed");
             assert_eq!(got[N as usize - 1], ((N - 1).to_string(), "new".to_string()));
         }
 
