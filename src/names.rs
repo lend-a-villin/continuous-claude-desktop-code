@@ -55,7 +55,8 @@ mod win {
     const LIST_CLASS: &str = "CCDC.NamesList";
     pub const LIST: i32 = 50;
     pub const FIRST_EDIT: i32 = 100;
-    const MAX_LINES: usize = 12; // more accounts than this scroll
+    const ROW_H: i32 = 34;
+    const MAX_SCREEN_PERCENT: i32 = 80; // the window grows to this part of the screen height, then the list scrolls
     const MAX_NAME: usize = 60;
     static OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -103,7 +104,7 @@ mod win {
             WM_VSCROLL => {
                 let si = scroll_info(list);
                 let page = si.nPage as i32;
-                let line = page / MAX_LINES as i32;
+                let line = ROW_H * GetDpiForWindow(list).max(96) as i32 / 96;
                 scroll_to(
                     list,
                     match (w & 0xffff) as i32 {
@@ -157,6 +158,16 @@ mod win {
         names
     }
 
+    /// The usable part (no taskbar) of the screen with the pointer, where the menu was.
+    unsafe fn work_area() -> RECT {
+        let mut pt: POINT = std::mem::zeroed();
+        GetCursorPos(&mut pt);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
+        mi.rcWork
+    }
+
     unsafe fn show(texts: &Texts, rows: &[Row]) -> Option<Names> {
         let inst = GetModuleHandleW(null());
         let class = wide(CLASS);
@@ -173,13 +184,7 @@ mod win {
         wc.lpszClassName = list_class.as_ptr();
         RegisterClassW(&wc);
 
-        // on the screen with the pointer, where the menu was
-        let mut pt: POINT = std::mem::zeroed();
-        GetCursorPos(&mut pt);
-        let mut mi: MONITORINFO = std::mem::zeroed();
-        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-        GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
-        let work = mi.rcWork;
+        let work = work_area();
 
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
         let ex = WS_EX_CONTROLPARENT | if texts.rtl { WS_EX_LAYOUTRTL } else { 0 };
@@ -205,12 +210,12 @@ mod win {
         const PAD: i32 = 16;
         const LABEL_W: i32 = 290;
         const EDIT_W: i32 = 210;
-        const ROW_H: i32 = 34;
         const HINT_H: i32 = 40;
         const BUTTON_W: i32 = 100;
         let screen_h = (work.bottom - work.top) * 96 / dpi as i32;
-        let fit = ((screen_h - HINT_H - 160) / ROW_H).max(1) as usize;
-        let lines = rows.len().min(fit).min(MAX_LINES);
+        let around = PAD + HINT_H + 8 + 30 + PAD + 40; // everything but the list; 40 = title bar and borders
+        let fit = ((screen_h * MAX_SCREEN_PERCENT / 100 - around) / ROW_H).max(1) as usize;
+        let lines = rows.len().min(fit);
         let scrolls = rows.len() > lines;
         let lines = lines as i32;
         let list_w = LABEL_W + EDIT_W + if scrolls { 28 } else { 0 }; // room for the scroll bar
@@ -362,10 +367,12 @@ mod win {
                 let list = GetDlgItem(hwnd, LIST);
                 let (first, last) = (GetDlgItem(list, FIRST_EDIT), GetDlgItem(list, FIRST_EDIT + N - 1));
                 let shown = |e: HWND| rect(e).top >= rect(list).top && rect(e).bottom <= rect(list).bottom;
-                // the buttons stay below the list, inside a window of ordinary height
+                // the buttons stay below the list, and the window uses the screen's height but not all of it
                 assert!(rect(GetDlgItem(hwnd, IDOK)).top >= rect(list).bottom);
                 assert!(rect(GetDlgItem(hwnd, IDOK)).bottom <= rect(hwnd).bottom);
-                assert!(rect(hwnd).bottom - rect(hwnd).top < 700 * GetDpiForWindow(hwnd) as i32 / 96);
+                let (work, window) = (work_area(), rect(hwnd));
+                let percent = (window.bottom - window.top) * 100 / (work.bottom - work.top);
+                assert!((60..=85).contains(&percent), "window height: {percent}% of the screen");
                 assert!(shown(first) && !shown(last));
                 // Tab to the last text box: it scrolls into view
                 let focus = |e: HWND, i: i32| {
@@ -472,7 +479,12 @@ pub fn open(texts: Texts, rows: Vec<Row>, save: impl Fn(Names) + Send + 'static)
     hint.set_margin_start(12);
     hint.set_margin_end(12);
     hint.set_margin_top(12);
-    let many = rows.len() > 12;
+    // the list grows with the screen (80% of its height, less the rest of the window), then scrolls
+    let screen_h = gtk::gdk::Display::default()
+        .and_then(|s| s.primary_monitor().or_else(|| s.monitor(0)))
+        .map_or(720, |m| m.workarea().height());
+    let max_h = (screen_h * 80 / 100 - 160).max(120);
+    let many = rows.len() as i32 * 42 > max_h;
     let mut entries = Vec::new();
     for (i, r) in rows.into_iter().enumerate() {
         let label = gtk::Label::new(Some(&r.label));
@@ -490,10 +502,10 @@ pub fn open(texts: Texts, rows: Vec<Row>, save: impl Fn(Names) + Send + 'static)
     }
     d.content_area().add(&hint);
     if many {
-        // about 12 accounts at a time; the box that gets the focus scrolls into view
+        // the box that gets the focus scrolls into view
         let scrolled = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-        scrolled.set_min_content_height(480);
+        scrolled.set_min_content_height(max_h);
         scrolled.add(&grid);
         grid.set_focus_vadjustment(&scrolled.vadjustment());
         d.content_area().add(&scrolled);
