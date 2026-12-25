@@ -12,9 +12,9 @@ Não oficial; não é afiliado nem endossado pela Anthropic.
 
 | Plataforma | Versão | Situação |
 | --- | --- | --- |
-| Windows | 1.1 | Nova; testada com o aplicativo Claude real no Windows, onde funciona como descrito (sucessora dos scripts da 0.3) |
-| macOS | 0.2 | Nova; ainda não testada com o aplicativo Claude real em um Mac |
-| Linux | 0.2 | Nova; instalação testada no Debian 12, Ubuntu 24.04 e Linux Mint 22, ainda não com o aplicativo Claude real |
+| Windows | 1.2 | Nova; testada com o aplicativo Claude real no Windows, onde funciona como descrito (sucessora dos scripts da 0.3) |
+| macOS | 0.3 | Nova; ainda não testada com o aplicativo Claude real em um Mac |
+| Linux | 0.3 | Nova; instalação testada no Debian 12, Ubuntu 24.04 e Linux Mint 22, ainda não com o aplicativo Claude real |
 
 ## Para quem é
 

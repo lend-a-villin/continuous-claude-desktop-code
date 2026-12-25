@@ -12,9 +12,9 @@ Claude 桌面版會依帳戶和組織，分別保存一份 Code 工作階段清�
 
 | 平台 | 版本 | 狀態 |
 | --- | --- | --- |
-| Windows | 1.1 | 新推出；已在 Windows 上搭配實際的 Claude 應用程式測試，運作符合說明（延續 0.3 版指令碼） |
-| macOS | 0.2 | 新推出；尚未在 Mac 上搭配實際的 Claude 應用程式測試 |
-| Linux | 0.2 | 新推出；已在 Debian 12、Ubuntu 24.04 和 Linux Mint 22 上完成安裝測試，尚未搭配實際的 Claude 應用程式測試 |
+| Windows | 1.2 | 新推出；已在 Windows 上搭配實際的 Claude 應用程式測試，運作符合說明（延續 0.3 版指令碼） |
+| macOS | 0.3 | 新推出；尚未在 Mac 上搭配實際的 Claude 應用程式測試 |
+| Linux | 0.3 | 新推出；已在 Debian 12、Ubuntu 24.04 和 Linux Mint 22 上完成安裝測試，尚未搭配實際的 Claude 應用程式測試 |
 
 ## 適用對象
 

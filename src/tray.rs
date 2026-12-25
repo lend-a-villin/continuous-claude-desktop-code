@@ -535,21 +535,23 @@ impl Ui {
             let log = core::resolve_app_log(&d, None);
             core::accounts(&d, log.as_deref(), &settings)
         });
-        let list = match list {
+        let mut list = match list {
             Ok(l) if !l.is_empty() => l,
             _ => {
                 dialog("CCDC", &self.t("accounts_error", &[]), false);
                 return;
             }
         };
+        // the signed-in account comes first, so its text box is also the one selected
+        list.sort_by_key(|a| !a.signed_in);
         let rows = list
             .into_iter()
             .map(|a| {
                 let mut label = self.t("account_label", &[&core::short(&a.account), &a.sessions]);
                 if a.signed_in {
-                    label += &format!("  {}", self.t("signed_in_tag", &[]));
+                    label = format!("▶ {}  {label}", self.t("signed_in_tag", &[]));
                 }
-                names::Row { account: a.account, label, name: a.alias }
+                names::Row { account: a.account, label, name: a.alias, current: a.signed_in }
             })
             .collect();
         let texts = names::Texts {
