@@ -44,6 +44,17 @@ fn main() {
         res.set("FileDescription", "CCDC (Continuous Claude Desktop Code)");
         res.set("CompanyName", "CCDC");
         res.set("LegalCopyright", "MIT License");
+        // version 6 of the common controls: current button and text box looks
+        res.set_manifest(
+            r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>
+<requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+</requestedPrivileges></security></trustInfo>
+<dependency><dependentAssembly>
+<assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+</dependentAssembly></dependency>
+</assembly>"#,
+        );
         res.compile().expect("embedding the Windows icon");
     }
 }

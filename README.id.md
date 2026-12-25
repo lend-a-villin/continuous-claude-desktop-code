@@ -116,7 +116,7 @@ Ikon **C** oranye muncul di area notifikasi atau bilah menu (abu-abu saat sinkro
 | Item menu | Fungsi |
 | --- | --- |
 | Baris status | Menunjukkan apakah CCDC sedang memantau masuk dan keluar akun |
-| Baris waktu masuk | Satu baris untuk tiap akun yang sedang keluar, berisi berapa lama lalu akun itu masuk (mis. "masuk 2 jam 13 menit lalu"), untuk memperkirakan posisinya dalam jendela penggunaan 5 jam Claude |
+| Baris waktu masuk | Satu baris untuk tiap akun yang sedang keluar, berisi berapa lama lalu akun itu masuk (mis. "masuk 2 jam 13 menit lalu"), untuk memperkirakan posisinya dalam jendela penggunaan 5 jam Claude. Juga menampilkan berapa banyak batas 5 jam dan mingguan yang sudah dipakai tiap akun saat terakhir terlihat di komputer ini (dari riwayat penggunaan yang disimpan aplikasi Claude di komputer, tanpa koneksi internet), dan kapan batas yang tercapai direset |
 | Sinkronisasi otomatis (deteksi masuk/keluar akun) | Mengaktifkan atau menonaktifkan penyalinan dan pembersihan |
 | Pindahkan sesi ke akun sekarang | Muncul saat "Hapus salinan setelah masuk" aktif. Untuk saat keluar akun tidak terdeteksi: mengumpulkan semua sesi ke folder satu akun; bertanya dulu jika akun itu tidak sedang masuk |
 | Sinkronkan semua akun sekarang | Muncul di tempat yang sama saat "Hapus salinan setelah masuk" nonaktif. Untuk saat keluar akun tidak terdeteksi: menyalin semua sesi ke folder setiap akun, seperti saat keluar akun |
@@ -126,10 +126,10 @@ Ikon **C** oranye muncul di area notifikasi atau bilah menu (abu-abu saat sinkro
 | Jalankan saat komputer menyala | Menjalankan CCDC saat Anda masuk ke komputer |
 | Language | Memilih bahasa tampilan. Item ini selalu berlabel bahasa Inggris; setiap bahasa di submenu ditulis dalam bahasa itu sendiri |
 | Lihat log | Membuka `watch.log` milik CCDC |
-| Beri nama akun (ccdc.json) | Membuka file pengaturan untuk memberi nama yang mudah dibaca pada akun |
+| Beri nama akun… | Membuka jendela untuk memberi akun nama yang mudah dikenali |
 | Keluar | Menghapus ikon; jika penyalinan sedang berjalan, menunggu sampai selesai |
 
-Notifikasi muncul saat penyalinan dimulai (beserta perkiraan waktunya), saat selesai, saat masuk akun terdeteksi, dan saat pembersihan selesai. Dengan kecepatan yang lebih pelan, penyalinan memakan waktu lebih lama, jadi orang berikutnya sebaiknya menunggu notifikasi "Penyalinan selesai", atau kira-kira selama waktu perkiraan, sebelum masuk.
+Hanya satu notifikasi yang muncul: saat penyalinan selesai atau saat gagal. Dengan kecepatan yang lebih pelan, penyalinan memakan waktu lebih lama, jadi orang berikutnya sebaiknya menunggu notifikasi "Penyalinan selesai", atau kira-kira selama waktu perkiraan, sebelum masuk.
 
 Perkiraan dihitung dari keadaan folder saat ini dan dari kecepatan salin dan hapus yang diukur di komputer ini (disimpan di `state.json` di folder CCDC).
 

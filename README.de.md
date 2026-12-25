@@ -116,7 +116,7 @@ Im Infobereich bzw. in der Menüleiste erscheint ein orangefarbenes **C** (grau,
 | Menüeintrag | Funktion |
 | --- | --- |
 | Statuszeile | Zeigt, ob CCDC An- und Abmeldungen überwacht |
-| Anmeldezeit-Zeilen | Eine Zeile pro abgemeldetem Konto, wie lange seine Anmeldung her ist (z. B. „vor 2 Std. 13 Min. angemeldet“), um abzuschätzen, wo es im 5-Stunden-Nutzungsfenster von Claude steht |
+| Anmeldezeit-Zeilen | Eine Zeile pro abgemeldetem Konto, wie lange seine Anmeldung her ist (z. B. „vor 2 Std. 13 Min. angemeldet“), um abzuschätzen, wo es im 5-Stunden-Nutzungsfenster von Claude steht. Zeigt auch, wie viel vom 5-Stunden- und vom Wochenlimit jedes Konto verbraucht hatte, als dieser Computer es zuletzt sah (aus dem Nutzungsverlauf, den die Claude-App auf dem Computer speichert, ohne Internetverbindung), und wann ein erreichtes Limit zurückgesetzt wird |
 | Automatische Synchronisierung (An-/Abmeldung erkennen) | Schaltet das Kopieren und Aufräumen ein oder aus |
 | Sitzungen jetzt in ein Konto verschieben | Erscheint, wenn „Kopien nach der Anmeldung löschen“ eingeschaltet ist. Für eine nicht erkannte Abmeldung: Sammelt alle Sitzungen im Ordner eines Kontos; fragt vorher nach, wenn dieses Konto nicht angemeldet ist |
 | Alle Konten jetzt synchronisieren | Erscheint an derselben Stelle, wenn „Kopien nach der Anmeldung löschen“ ausgeschaltet ist. Für eine nicht erkannte Abmeldung: kopiert alle Sitzungen in den Ordner jedes Kontos, wie bei einer Abmeldung |
@@ -126,10 +126,10 @@ Im Infobereich bzw. in der Menüleiste erscheint ein orangefarbenes **C** (grau,
 | Mit dem Computer starten | Startet CCDC, wenn Sie sich am Computer anmelden |
 | Language | Wählt die Anzeigesprache. Dieser Eintrag ist immer auf Englisch beschriftet; jede Sprache im Untermenü ist in ihrer eigenen Sprache geschrieben |
 | Protokoll anzeigen | Öffnet `watch.log` von CCDC |
-| Konten benennen (ccdc.json) | Öffnet die Einstellungsdatei, um Konten lesbare Namen zu geben |
+| Konten benennen… | Öffnet ein Fenster, um Konten lesbare Namen zu geben |
 | Beenden | Entfernt das Symbol; läuft gerade ein Kopiervorgang, wird dessen Ende abgewartet |
 
-Benachrichtigungen erscheinen, wenn das Kopieren beginnt (mit der geschätzten Dauer), wenn es fertig ist, wenn eine Anmeldung erkannt wird und wenn das Aufräumen abgeschlossen ist. Bei einer langsameren Geschwindigkeit dauert das Kopieren länger. Die nächste Person sollte daher die Benachrichtigung „Kopieren abgeschlossen“ oder etwa die geschätzte Zeit abwarten, bevor sie sich anmeldet.
+Es erscheint nur eine Benachrichtigung: wenn das Kopieren fertig ist oder fehlgeschlagen ist. Bei einer langsameren Geschwindigkeit dauert das Kopieren länger. Die nächste Person sollte daher die Benachrichtigung „Kopieren abgeschlossen“ oder etwa die geschätzte Zeit abwarten, bevor sie sich anmeldet.
 
 Die Schätzung wird aus dem aktuellen Zustand der Ordner und aus den auf diesem Computer gemessenen Kopier- und Löschgeschwindigkeiten berechnet (gespeichert in `state.json` im Ordner von CCDC).
 

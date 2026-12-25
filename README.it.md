@@ -116,7 +116,7 @@ Nell'area di notifica o nella barra dei menu compare una **C** arancione (grigia
 | Voce di menu | Cosa fa |
 | --- | --- |
 | Riga di stato | Indica se CCDC sta controllando accessi e disconnessioni |
-| Righe dell'ora di accesso | Una riga per ogni account disconnesso con quanto tempo fa ha effettuato l'accesso (es. "accesso 2 h 13 min fa"), per stimare a che punto è nella finestra di utilizzo di 5 ore di Claude |
+| Righe dell'ora di accesso | Una riga per ogni account disconnesso con quanto tempo fa ha effettuato l'accesso (es. "accesso 2 h 13 min fa"), per stimare a che punto è nella finestra di utilizzo di 5 ore di Claude. Mostra anche quanto dei limiti di 5 ore e settimanale ogni account aveva usato l'ultima volta che è stato visto su questo computer (dalla cronologia che l'app Claude conserva sul computer, senza connessione a Internet) e quando si azzera un limite raggiunto |
 | Sincronizzazione automatica (rileva accesso/disconnessione) | Attiva o disattiva la copia e la pulizia |
 | Sposta ora le sessioni in un account | Compare quando "Elimina le copie dopo l'accesso" è attivo. Per una disconnessione non rilevata: raccoglie tutte le sessioni nella cartella di un account; chiede conferma se quell'account non è connesso |
 | Sincronizza ora tutti gli account | Compare nello stesso punto quando "Elimina le copie dopo l'accesso" è disattivato. Per una disconnessione non rilevata: copia tutte le sessioni nella cartella di ogni account, come alla disconnessione |
@@ -126,10 +126,10 @@ Nell'area di notifica o nella barra dei menu compare una **C** arancione (grigia
 | Avvia all'accensione del computer | Avvia CCDC quando accedi al computer |
 | Language | Sceglie la lingua di visualizzazione. Questa voce è sempre in inglese; ogni lingua nel sottomenu è scritta nella propria lingua |
 | Visualizza registro | Apre il file `watch.log` di CCDC |
-| Assegna nomi agli account (ccdc.json) | Apre il file delle impostazioni per dare agli account nomi leggibili |
+| Assegna nomi agli account… | Apre una finestra per dare agli account nomi riconoscibili |
 | Esci | Rimuove l'icona; se è in corso una copia, aspetta che finisca |
 
-Vengono visualizzate notifiche quando inizia la copia (con il tempo stimato), quando termina, quando viene rilevato un accesso e quando la pulizia termina. Con una velocità bassa la copia richiede più tempo: la persona successiva deve aspettare la notifica "Copia completata", o all'incirca il tempo stimato, prima di accedere.
+Viene visualizzata una sola notifica, quando la copia termina o quando non riesce. Con una velocità bassa la copia richiede più tempo: la persona successiva deve aspettare la notifica "Copia completata", o all'incirca il tempo stimato, prima di accedere.
 
 La stima si calcola in base allo stato attuale delle cartelle e alle velocità di copia ed eliminazione misurate su questo computer (salvate in `state.json` nella cartella di CCDC).
 

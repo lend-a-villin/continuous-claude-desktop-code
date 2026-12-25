@@ -116,7 +116,7 @@ Bildirim alanında veya menü çubuğunda turuncu bir **C** görünür (otomatik
 | Menü öğesi | Ne yapar |
 | --- | --- |
 | Durum satırı | CCDC'nin oturum açma ve kapatmaları izleyip izlemediğini gösterir |
-| Oturum açma zamanı satırları | Oturumu kapalı her hesap için ne kadar önce oturum açtığını gösteren bir satır (örn. "2 sa 13 dk önce oturum açtı"); Claude'un 5 saatlik kullanım penceresinde nerede olduğunu tahmin etmeye yarar |
+| Oturum açma zamanı satırları | Oturumu kapalı her hesap için ne kadar önce oturum açtığını gösteren bir satır (örn. "2 sa 13 dk önce oturum açtı"); Claude'un 5 saatlik kullanım penceresinde nerede olduğunu tahmin etmeye yarar. Ayrıca her hesabın bu bilgisayarda son görüldüğünde 5 saatlik ve haftalık sınırın ne kadarını kullandığını (Claude uygulamasının bilgisayarda tuttuğu kullanım geçmişinden, internet bağlantısı olmadan) ve dolan bir sınırın ne zaman sıfırlanacağını gösterir |
 | Otomatik eşitleme (oturum açma/kapatmayı algıla) | Kopyalamayı ve temizliği açar veya kapatır |
 | Oturumları şimdi bir hesaba taşı | "Oturum açıldıktan sonra kopyaları sil" açıkken görünür. Oturum kapatma kaçırıldığında kullanılır: tüm oturumları tek bir hesabın klasöründe toplar; o hesapta oturum açık değilse önce sorar |
 | Tüm hesapları şimdi eşitle | "Oturum açıldıktan sonra kopyaları sil" kapalıyken aynı yerde görünür. Oturum kapatma kaçırıldığında kullanılır: oturum kapatmadaki gibi tüm oturumları her hesabın klasörüne kopyalar |
@@ -126,10 +126,10 @@ Bildirim alanında veya menü çubuğunda turuncu bir **C** görünür (otomatik
 | Bilgisayarla birlikte başlat | Bilgisayarda oturum açtığınızda CCDC'yi başlatır |
 | Language | Görüntüleme dilini seçer. Bu öğe her zaman İngilizce yazılır; alt menüdeki her dil kendi dilinde yazılıdır |
 | Günlüğü görüntüle | CCDC'nin `watch.log` dosyasını açar |
-| Hesaplara ad ver (ccdc.json) | Hesaplara okunabilir adlar vermek için ayar dosyasını açar |
+| Hesaplara ad ver… | Hesaplara okunabilir adlar vermek için bir pencere açar |
 | Çıkış | Simgeyi kaldırır; süren bir kopyalama varsa önce onun bitmesini bekler |
 
-Kopyalama başladığında (tahmini süreyle), bittiğinde, oturum açma algılandığında ve temizlik bittiğinde bildirim görünür. Hız düşük olduğunda kopyalama daha uzun sürer; bu yüzden sonraki kişi oturum açmadan önce "Kopyalama tamamlandı" bildirimini ya da yaklaşık tahmini süre kadar beklemelidir.
+Yalnızca kopyalama bittiğinde veya başarısız olduğunda tek bir bildirim görünür. Hız düşük olduğunda kopyalama daha uzun sürer; bu yüzden sonraki kişi oturum açmadan önce "Kopyalama tamamlandı" bildirimini ya da yaklaşık tahmini süre kadar beklemelidir.
 
 Tahmin, klasörlerin mevcut durumuna ve bu bilgisayarda ölçülen kopyalama ile silme hızlarına göre hesaplanır (bu hızlar CCDC'nin klasöründeki `state.json` içinde saklanır).
 

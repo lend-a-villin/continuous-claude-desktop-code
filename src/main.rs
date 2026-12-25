@@ -6,6 +6,7 @@
 mod core;
 mod i18n;
 mod icon;
+mod names;
 mod platform;
 mod tray;
 
@@ -94,7 +95,9 @@ fn cmd_status(a: &Args) -> Result<(), String> {
         settings.speed.key(),
         if settings.keep_copies { "keep copies" } else { "remove copies after sign-in" }
     );
-    let ago = log.as_deref().map(|p| core::SignIns::new(p).ago()).unwrap_or_default();
+    let mut sign_ins = log.as_deref().map(core::SignIns::new);
+    let ago = sign_ins.as_mut().map(|s| s.ago()).unwrap_or_default();
+    let usage = sign_ins.as_mut().map(|s| core::usage(&d, s)).unwrap_or_default();
     for l in &s.leaves {
         let live = matches!(&st, Some(core::LogEvent::SignedIn { account, org }) if *account == l.account && *org == l.org);
         let signed_in = match ago.get(&l.account) {
@@ -109,6 +112,12 @@ fn cmd_status(a: &Args) -> Result<(), String> {
             signed_in,
             if live { "  <- in use" } else { "" }
         );
+    }
+    let mut used: Vec<_> = usage.into_iter().collect();
+    used.sort_by(|a, b| a.0.cmp(&b.0));
+    for (account, u) in used {
+        let resets = u.resets_in.map(|s| format!(", limit resets in {}h {:02}m", s / 3600, s % 3600 / 60)).unwrap_or_default();
+        println!("Usage {}: 5-hour {}%, weekly {}%{resets}", core::short(&account), u.five_hour, u.weekly);
     }
     println!("Free disk: {}", core::mb(platform::free_bytes(&d.join(core::SESSIONS_DIR))));
     Ok(())

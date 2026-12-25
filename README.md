@@ -116,7 +116,7 @@ An orange **C** appears in the notification area or menu bar (gray while auto sy
 | Menu item | What it does |
 | --- | --- |
 | Status line | Shows whether CCDC is watching sign-ins and sign-outs |
-| Sign-in time lines | One line per signed-out account with how long ago it signed in (e.g. "signed in 2 h 13 min ago"), to help guess where it is in Claude's 5-hour usage window |
+| Sign-in time lines | One line per signed-out account with how long ago it signed in (e.g. "signed in 2 h 13 min ago"), to help guess where it is in Claude's 5-hour usage window. Also shows how much of the 5-hour and weekly limits each account had used when this computer last saw it (from the usage history the Claude app keeps on the computer; no internet connection), and when a limit that was hit resets |
 | Auto sync (detect sign-in/sign-out) | Turns the copying and cleanup on or off |
 | Move sessions to account now | Shown while "Delete copies after sign-in" is on. For when a sign-out was missed: gathers every session into one account's folder; asks first if that account is not signed in |
 | Sync all accounts now | Shown in the same place while "Delete copies after sign-in" is off. For when a sign-out was missed: copies every session into every account's folder, as a sign-out would |
@@ -126,10 +126,10 @@ An orange **C** appears in the notification area or menu bar (gray while auto sy
 | Start with the computer | Starts CCDC when you sign in to the computer |
 | Language | Chooses the display language. This item is always labeled in English; each language in the submenu is written in that language |
 | View log | Opens CCDC's `watch.log` |
-| Name accounts (ccdc.json) | Opens the settings file to give accounts readable names |
+| Name accounts… | Opens a window to give accounts readable names |
 | Quit | Removes the icon; if a copy is running, waits for it to finish first |
 
-Notifications appear when copying starts (with the estimated time), when it is done, when a sign-in is detected, and when cleanup is done. A slower speed makes copying take longer, so the next person should wait for the "Copy done" notification, or about the estimated time, before signing in.
+One notification appears when copying is done, or when it failed. A slower speed makes copying take longer, so the next person should wait for the "Copy done" notification, or about the estimated time, before signing in.
 
 The estimate is calculated from the current state of the folders and from the copy and delete speeds measured on this computer (stored in `state.json` in CCDC's folder).
 

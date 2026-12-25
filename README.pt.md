@@ -116,7 +116,7 @@ Um **C** laranja aparece na área de notificação ou na barra de menus (cinza e
 | Item do menu | O que faz |
 | --- | --- |
 | Linha de status | Mostra se o CCDC está monitorando logins e logouts |
-| Linhas de hora de login | Uma linha por conta desconectada com há quanto tempo ela fez login (ex.: "login há 2 h 13 min"), para estimar em que ponto ela está na janela de uso de 5 horas do Claude |
+| Linhas de hora de login | Uma linha por conta desconectada com há quanto tempo ela fez login (ex.: "login há 2 h 13 min"), para estimar em que ponto ela está na janela de uso de 5 horas do Claude. Também mostra quanto dos limites de 5 horas e semanal cada conta havia usado na última vez que foi vista neste computador (pelo histórico de uso que o app do Claude guarda no computador, sem conexão com a internet) e quando um limite atingido é redefinido |
 | Sincronização automática (detectar login/logout) | Ativa ou desativa a cópia e a limpeza |
 | Mover sessões para uma conta agora | Aparece quando "Excluir as cópias após o login" está ativado. Para quando um logout não foi detectado: reúne todas as sessões na pasta de uma conta; pergunta antes se essa conta não estiver conectada |
 | Sincronizar todas as contas agora | Aparece no mesmo lugar quando "Excluir as cópias após o login" está desativado. Para quando um logout não foi detectado: copia todas as sessões para a pasta de cada conta, como no logout |
@@ -126,10 +126,10 @@ Um **C** laranja aparece na área de notificação ou na barra de menus (cinza e
 | Iniciar com o computador | Inicia o CCDC quando você faz login no computador |
 | Language | Escolhe o idioma de exibição. Este item sempre aparece em inglês; cada idioma do submenu está escrito nesse idioma |
 | Ver log | Abre o `watch.log` do CCDC |
-| Dar nome às contas (ccdc.json) | Abre o arquivo de configurações para dar nomes legíveis às contas |
+| Dar nome às contas… | Abre uma janela para dar nomes reconhecíveis às contas |
 | Sair | Remove o ícone; se houver uma cópia em andamento, aguarda até que ela termine |
 
-São exibidas notificações quando a cópia começa (com o tempo estimado), quando termina, quando um login é detectado e quando a limpeza termina. Uma velocidade mais baixa faz a cópia demorar mais, então a próxima pessoa deve esperar pela notificação "Cópia concluída", ou aproximadamente o tempo estimado, antes de fazer login.
+É exibida uma única notificação, quando a cópia termina ou quando falha. Uma velocidade mais baixa faz a cópia demorar mais, então a próxima pessoa deve esperar pela notificação "Cópia concluída", ou aproximadamente o tempo estimado, antes de fazer login.
 
 A estimativa é calculada a partir do estado atual das pastas e das velocidades de cópia e exclusão medidas neste computador (guardadas em `state.json`, na pasta do CCDC).
 

@@ -116,7 +116,7 @@ In het systeemvak of de menubalk verschijnt een oranje **C** (grijs zolang autom
 | Menu-item | Wat het doet |
 | --- | --- |
 | Statusregel | Toont of CCDC aan- en afmeldingen bewaakt |
-| Regels met aanmeldtijd | Eén regel per afgemeld account met hoe lang geleden het zich aanmeldde (bijv. "2 u 13 min geleden aangemeld"), om in te schatten waar het staat in het gebruiksvenster van 5 uur van Claude |
+| Regels met aanmeldtijd | Eén regel per afgemeld account met hoe lang geleden het zich aanmeldde (bijv. "2 u 13 min geleden aangemeld"), om in te schatten waar het staat in het gebruiksvenster van 5 uur van Claude. Toont ook hoeveel van de 5-uurs- en weeklimiet elk account had gebruikt toen deze computer het voor het laatst zag (uit de gebruiksgeschiedenis die de Claude-app op de computer bewaart, zonder internetverbinding) en wanneer een bereikte limiet wordt gereset |
 | Automatische synchronisatie (aan-/afmelden detecteren) | Zet het kopiëren en opruimen aan of uit |
 | Sessies nu naar een account verplaatsen | Zichtbaar als "Kopieën verwijderen na aanmelden" aan staat. Voor als een afmelding is gemist: verzamelt alle sessies in de map van één account; vraagt eerst om bevestiging als dat account niet is aangemeld |
 | Alle accounts nu synchroniseren | Zichtbaar op dezelfde plek als "Kopieën verwijderen na aanmelden" uit staat. Voor als een afmelding is gemist: kopieert alle sessies naar de map van elk account, net als bij afmelden |
@@ -126,10 +126,10 @@ In het systeemvak of de menubalk verschijnt een oranje **C** (grijs zolang autom
 | Starten met de computer | Start CCDC wanneer u zich aanmeldt bij de computer |
 | Language | Kiest de weergavetaal. Dit item staat altijd in het Engels; elke taal in het submenu staat in die taal |
 | Logboek bekijken | Opent `watch.log` van CCDC |
-| Accounts een naam geven (ccdc.json) | Opent het instellingenbestand om accounts leesbare namen te geven |
+| Accounts een naam geven… | Opent een venster om accounts herkenbare namen te geven |
 | Afsluiten | Verwijdert het pictogram; loopt er een kopieerbewerking, dan wacht het eerst tot die klaar is |
 
-Er verschijnen meldingen wanneer het kopiëren begint (met de geschatte tijd), wanneer het klaar is, wanneer een aanmelding wordt gedetecteerd en wanneer het opruimen klaar is. Bij een lagere snelheid duurt het kopiëren langer. De volgende persoon moet daarom de melding "Kopiëren voltooid" afwachten, of ongeveer de geschatte tijd, en zich pas daarna aanmelden.
+Er verschijnt maar één melding: wanneer het kopiëren klaar is of wanneer het is mislukt. Bij een lagere snelheid duurt het kopiëren langer. De volgende persoon moet daarom de melding "Kopiëren voltooid" afwachten, of ongeveer de geschatte tijd, en zich pas daarna aanmelden.
 
 De schatting wordt berekend uit de huidige stand van de mappen en uit de kopieer- en verwijdersnelheden die op deze computer zijn gemeten (opgeslagen in `state.json` in de map van CCDC).
 

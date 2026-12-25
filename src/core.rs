@@ -125,6 +125,30 @@ pub fn load_settings() -> Settings {
     }
 }
 
+/// Saves account names ((account ID, name) pairs), keeping the names of other accounts.
+pub fn save_names(names: &[(String, String)]) -> Result<(), String> {
+    let mut map = match read_json(&settings_file()) {
+        Some(Value::Object(mut m)) => match m.remove("aliases") {
+            Some(Value::Object(a)) => a,
+            _ => Map::new(),
+        },
+        _ => Map::new(), // no file yet; an unreadable one is refused by save_setting
+    };
+    merge_names(&mut map, names);
+    save_setting("aliases", Value::Object(map))
+}
+
+fn merge_names(map: &mut Map<String, Value>, names: &[(String, String)]) {
+    for (account, name) in names {
+        // the key may be any prefix of the account ID, in any case
+        let key = map.keys().find(|k| !k.is_empty() && account.starts_with(&k.to_lowercase())).cloned();
+        if key.is_none() && name.is_empty() {
+            continue;
+        }
+        map.insert(key.unwrap_or_else(|| short(account).to_string()), json!(name));
+    }
+}
+
 /// Sets one key in ccdc.json, keeping everything else (account names included).
 /// Refuses to touch a file it cannot read, so a typo never wipes the account names.
 pub fn save_setting(key: &str, value: Value) -> Result<(), String> {
@@ -302,11 +326,13 @@ pub struct SignIns {
     partial: Vec<u8>,
     current: Option<String>,
     started: HashMap<String, i64>,
+    /// who was signed in from when on: (time, account and org; None = signed out)
+    history: Vec<(i64, Option<(String, String)>)>,
 }
 
 impl SignIns {
     pub fn new(app_log: &Path) -> SignIns {
-        let mut s = SignIns { path: app_log.to_path_buf(), offset: 0, partial: Vec::new(), current: None, started: HashMap::new() };
+        let mut s = SignIns { path: app_log.to_path_buf(), offset: 0, partial: Vec::new(), current: None, started: HashMap::new(), history: Vec::new() };
         // the app starts a new main.log at about 10 MB; the previous one is main1.log
         if let Some(text) = app_log.parent().and_then(|d| fs::read(d.join("main1.log")).ok()) {
             s.feed(&text);
@@ -316,7 +342,17 @@ impl SignIns {
 
     fn feed(&mut self, bytes: &[u8]) {
         for line in String::from_utf8_lossy(bytes).lines() {
-            match parse_log_line(line) {
+            let event = parse_log_line(line);
+            if let (Some(ev), Some(t)) = (&event, line_time(line)) {
+                let who = match ev {
+                    LogEvent::SignedOut => None,
+                    LogEvent::SignedIn { account, org } => Some((account.clone(), org.clone())),
+                };
+                if self.history.last().map(|(_, w)| w) != Some(&who) {
+                    self.history.push((t, who));
+                }
+            }
+            match event {
                 Some(LogEvent::SignedOut) => self.current = None,
                 Some(LogEvent::SignedIn { account, .. }) if self.current.as_ref() != Some(&account) => {
                     if let Some(t) = line_time(line) {
@@ -358,6 +394,80 @@ impl SignIns {
         let now = platform::local_now_secs();
         self.started.iter().map(|(a, t)| (a.clone(), (now - t).max(0))).collect()
     }
+}
+
+// ---------- usage limits ----------
+
+/// How much of its limits an account had used when this computer last saw it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Usage {
+    /// percent of the 5-hour and the weekly limit
+    pub five_hour: u32,
+    pub weekly: u32,
+    /// seconds until the limit the account ran into resets
+    pub resets_in: Option<i64>,
+}
+
+const FIVE_HOURS: i64 = 5 * 3600;
+const WEEK: i64 = 7 * 86400;
+// the app may write the first numbers of an account just before it logs the sign-in
+const SAMPLE_LEAD: i64 = 5;
+
+/// Usage per account, from two files the Claude app keeps in its data folder (only read):
+///   plan-usage-history.json     about every 15 minutes: time, org, percent used
+///   ccd-limit-auto-resume.json  per account: when a limit that was hit resets
+/// The history names only the org, which accounts can share, so the app log tells
+/// which account was signed in at that time.
+pub fn usage(data_dir: &Path, sign_ins: &mut SignIns) -> HashMap<String, Usage> {
+    sign_ins.update();
+    let samples = read_json(&data_dir.join("plan-usage-history.json")).unwrap_or(Value::Null);
+    let resets = read_json(&data_dir.join("ccd-limit-auto-resume.json")).unwrap_or(Value::Null);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    // the log is in local time; time zones are whole quarters of an hour
+    let zone = ((platform::local_now_secs() - now) as f64 / 900.0).round() as i64 * 900;
+    usage_at(&samples, &resets, &sign_ins.history, now, zone)
+}
+
+fn usage_at(
+    samples: &Value,
+    resets: &Value,
+    history: &[(i64, Option<(String, String)>)],
+    now: i64,
+    zone: i64,
+) -> HashMap<String, Usage> {
+    // each account's newest sample: (time, org, 5-hour, weekly)
+    let mut newest: HashMap<&str, (i64, &str, f64, f64)> = HashMap::new();
+    for s in samples["samples"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let (Some(ms), Some(org), Some(five_hour), Some(weekly)) =
+            (s["t"].as_f64(), s["org"].as_str(), s["u"]["fh"].as_f64(), s["u"]["sd"].as_f64())
+        else {
+            continue;
+        };
+        let t = (ms / 1000.0) as i64;
+        let local = t + zone + SAMPLE_LEAD;
+        let Some((_, Some((account, signed_in_org)))) = history.iter().rev().find(|(from, _)| *from <= local) else { continue };
+        if now - t >= WEEK || !signed_in_org.eq_ignore_ascii_case(org) || newest.get(account.as_str()).is_some_and(|n| n.0 > t) {
+            continue;
+        }
+        newest.insert(account, (t, org, five_hour, weekly));
+    }
+    newest
+        .into_iter()
+        .map(|(account, (t, org, five_hour, weekly))| {
+            let times: Vec<i64> = resets["windows"][format!("{account}/{org}")]
+                .as_object()
+                .map(|m| m.values().filter_map(|w| w["resetsAt"].as_i64()).collect())
+                .unwrap_or_default();
+            // the 5-hour window seen in the sample is over by now
+            let over = now - t >= FIVE_HOURS || times.iter().any(|r| *r > t && *r <= now);
+            let usage = Usage {
+                five_hour: if over { 0 } else { five_hour.round() as u32 },
+                weekly: weekly.round() as u32,
+                resets_in: times.into_iter().filter(|r| *r > now).max().map(|r| r - now),
+            };
+            (account.to_string(), usage)
+        })
+        .collect()
 }
 
 pub fn signed_in_account(data_dir: &Path, app_log: Option<&Path>) -> Option<String> {
@@ -854,6 +964,8 @@ pub struct Account {
     pub sessions: usize,
     /// seconds since this account last signed in, when the app log tells (filled by the tray)
     pub signed_in_ago: Option<i64>,
+    /// used part of its limits, when known (filled by the tray)
+    pub usage: Option<Usage>,
 }
 
 pub fn accounts(data_dir: &Path, app_log: Option<&Path>, settings: &Settings) -> Result<Vec<Account>, String> {
@@ -870,6 +982,7 @@ pub fn accounts(data_dir: &Path, app_log: Option<&Path>, settings: &Settings) ->
                 signed_in: active.as_deref() == Some(l.account.as_str()),
                 sessions: l.sessions.len(),
                 signed_in_ago: None,
+                usage: None,
             });
         }
     }
@@ -880,11 +993,9 @@ pub fn accounts(data_dir: &Path, app_log: Option<&Path>, settings: &Settings) ->
 
 /// What the tray shows for a job (the UI turns these into its language).
 pub enum Report {
-    CopyStarted { files: usize, bytes: u64, seconds: u64 },
     CopyDone { files: usize, seconds: f64 },
     NothingToCopy,
     LowDisk { need: u64, free: u64 },
-    Cleaned { removed: usize, account: String },
     LateMove { moved: usize },
     Failed(String),
 }
@@ -894,7 +1005,6 @@ pub fn on_sign_out(data_dir: &Path, reason: &str, report: &mut dyn FnMut(Report)
     let mut started = |files: usize, bytes: u64, secs: f64| {
         let secs = secs.ceil().max(1.0) as u64;
         log(&format!("{reason}: copying sessions into every account folder ({files} file(s), {}, about {secs}s)...", mb(bytes)));
-        report(Report::CopyStarted { files, bytes, seconds: secs });
     };
     let res = replicate(data_dir, false, &settings, &mut started);
     match res {
@@ -937,7 +1047,6 @@ pub fn on_sign_in(data_dir: &Path, account: &str, org: &str, reason: &str, repor
                     msg += &format!(", {} replaced with newer", r.replaced);
                 }
                 log(&msg);
-                report(Report::Cleaned { removed: r.removed, account: short(account).to_string() });
                 if r.moved > 0 {
                     log(&format!(
                         "Note: {} session(s) moved in after the app read its list; they show after the next sign-in or app restart.",
@@ -1046,8 +1155,8 @@ mod tests {
             Some(LogEvent::SignedOut)
         );
         assert_eq!(parse_log_line("Login-state transition (loggedOut: true → false"), None);
-        let a = "7b49d3e4-0000-4000-8000-000000000001";
-        let o = "d8f1fb49-0000-4000-8000-000000000002";
+        let a = "11111111-1111-4111-8111-111111111111";
+        let o = "22222222-2222-4222-8222-222222222222";
         let line = format!("[info] [LocalSessionManager] Initialization succeeded — accountId={a}, orgId={o}");
         assert_eq!(parse_log_line(&line), Some(LogEvent::SignedIn { account: a.into(), org: o.into() }));
         assert_eq!(parse_log_line("[LocalSessionManager] Initialization succeeded — accountId=bad, orgId=bad"), None);
@@ -1085,9 +1194,48 @@ mod tests {
     }
 
     #[test]
+    fn usage_per_account() {
+        let (a, b, o) = ("aaaa", "bbbb", "org1");
+        let who = |x: &str| Some((x.to_string(), o.to_string()));
+        const ZONE: i64 = 9 * 3600;
+        let now = 1_000_000;
+        // a, signed out, then b: both in the same org
+        let history = vec![(now - 9000 + ZONE, who(a)), (now - 5000 + ZONE, None), (now - 4000 + ZONE, who(b))];
+        let s = |t: i64, fh: i64, sd: i64| json!({"t": t * 1000, "org": o, "u": {"fh": fh, "sd": sd}});
+        let samples = json!({"version": 2, "samples": [
+            s(now - 9900, 99, 99), // before the log starts: whose is unknown
+            s(now - 8000, 40, 7),
+            s(now - 6000, 100, 17),
+            s(now - 4500, 98, 98), // signed out: whose is unknown
+            s(now - 4001, 6, 2),   // a second before the sign-in is logged
+        ]});
+        let resets = json!({"windows": {"aaaa/org1": {"local_1": {"resetsAt": now + 600}, "local_2": {"resetsAt": now - 7000}}}});
+        let u = usage_at(&samples, &resets, &history, now, ZONE);
+        assert_eq!(u.len(), 2);
+        assert_eq!(u[a], Usage { five_hour: 100, weekly: 17, resets_in: Some(600) });
+        assert_eq!(u[b], Usage { five_hour: 6, weekly: 2, resets_in: None });
+        // once the limit has reset, or 5 hours later, the 5-hour part starts over
+        let u = usage_at(&samples, &resets, &history, now + 700, ZONE);
+        assert_eq!(u[a], Usage { five_hour: 0, weekly: 17, resets_in: None });
+        let u = usage_at(&samples, &Value::Null, &history, now + FIVE_HOURS, ZONE);
+        assert_eq!(u[b], Usage { five_hour: 0, weekly: 2, resets_in: None });
+        // after a week nothing is known; missing or changed files are no error
+        assert!(usage_at(&samples, &resets, &history, now + WEEK, ZONE).is_empty());
+        assert!(usage_at(&Value::Null, &Value::Null, &history, now, ZONE).is_empty());
+    }
+
+    #[test]
+    fn names_are_merged() {
+        let mut m = json!({"AAAA1111": "old", "cccc3333": "other"}).as_object().unwrap().clone();
+        let n = |a: &str, name: &str| (a.to_string(), name.to_string());
+        merge_names(&mut m, &[n("aaaa1111-2222", "new"), n("bbbb2222-3333", "b"), n("dddd4444-5555", "")]);
+        assert_eq!(Value::Object(m), json!({"AAAA1111": "new", "cccc3333": "other", "bbbb2222": "b"}));
+    }
+
+    #[test]
     fn session_names() {
-        assert!(session_id("local_7b49d3e4-0000-4000-8000-000000000001.json").is_some());
+        assert!(session_id("local_11111111-1111-4111-8111-111111111111.json").is_some());
         assert!(session_id("local_x.json").is_none());
-        assert!(deleted_id("deleted_7b49d3e4-0000-4000-8000-000000000001").is_some());
+        assert!(deleted_id("deleted_11111111-1111-4111-8111-111111111111").is_some());
     }
 }

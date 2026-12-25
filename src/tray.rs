@@ -1,7 +1,8 @@
 // The tray (menu bar) app.
 //   - a worker thread follows the Claude app log and does the copying and cleanup;
 //   - the main thread owns the icon, the menu and dialogs (macOS and Linux need that).
-// Menu: how long ago each signed-out account signed in; auto sync on/off; for when a sign-out was missed, move sessions now (shown
+// Menu: how long ago each signed-out account signed in and how much of its limits each
+// account has used; auto sync on/off; for when a sign-out was missed, move sessions now (shown
 // while copies are deleted after sign-in) or sync all accounts now (shown while copies
 // are kept); delete copies after sign-in,
 // copy/delete speed with a time estimate, start with the computer, Language,
@@ -21,7 +22,7 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::core::{self, Account, Estimate, LogEvent, Report};
 use crate::i18n::Strings;
-use crate::{icon, platform};
+use crate::{icon, names, platform};
 
 const SETTLE: Duration = Duration::from_secs(6); // the app reads its session folder twice within ~2 s of sign-in
 
@@ -40,6 +41,7 @@ enum UiEvent {
     Notify(String),
     LowDisk { need: u64, free: u64 },
     MoveDone(String, bool),
+    SaveNames(names::Names),
     WorkerDone,
 }
 
@@ -64,13 +66,9 @@ fn notify(text: &str) {
 
 fn report_text(s: &Strings, r: &Report) -> String {
     match r {
-        Report::CopyStarted { files, bytes, seconds } => {
-            format!("{} {}", s.t("ev_copy_start", &[files, &core::mb(*bytes)]), s.t("eta_seconds", &[seconds]))
-        }
         Report::CopyDone { files, seconds } => s.t("ev_copy_done", &[files, &format!("{seconds:.1}")]),
         Report::NothingToCopy => s.t("ev_signout_nothing", &[]),
         Report::LowDisk { .. } => String::new(),
-        Report::Cleaned { removed, account } => s.t("ev_cleanup", &[removed, account]),
         Report::LateMove { moved } => s.t("ev_late_move", &[moved]),
         Report::Failed(e) => s.t("ev_failed", &[e]),
     }
@@ -166,13 +164,6 @@ impl Worker {
                         let keep = core::load_settings().keep_copies;
                         let what = if keep { "copies kept".to_string() } else { format!("removing copies in {}s", SETTLE.as_secs()) };
                         core::log(&format!("Sign-in detected: {}/{}, {what}", core::short(&account), core::short(&org)));
-                        let s = Strings::load(&core::load_settings().language);
-                        let text = if keep {
-                            s.t("ev_signin_keep", &[&core::short(&account)])
-                        } else {
-                            s.t("ev_signin", &[&core::short(&account), &SETTLE.as_secs()])
-                        };
-                        self.send(UiEvent::Notify(text));
                     }
                     self.signin_due = Some((Instant::now() + SETTLE, account, org));
                 }
@@ -186,10 +177,12 @@ impl Worker {
             Some(d) => (core::accounts(d, self.app_log.as_deref(), &settings), core::estimate(d, &settings).ok()),
             None => (Err(self.last_error.clone()), None),
         };
-        if let (Ok(list), Some(s)) = (&mut accounts, &mut self.sign_ins) {
+        if let (Ok(list), Some(s), Some(d)) = (&mut accounts, &mut self.sign_ins, &self.data_dir) {
             let ago = s.ago();
+            let mut usage = core::usage(d, s);
             for a in list {
                 a.signed_in_ago = ago.get(&a.account).copied();
+                a.usage = usage.remove(&a.account);
             }
         }
         self.send(UiEvent::Info { accounts, estimate });
@@ -232,11 +225,6 @@ impl Worker {
         self.run_job(|w, d| {
             let s = Strings::load(&core::load_settings().language);
             core::on_sign_out(d, "Manual sync", &mut |r| match r {
-                Report::CopyStarted { files, bytes, seconds } => w.send(UiEvent::Notify(format!(
-                    "{} {}",
-                    s.t("sync_start", &[&files, &core::mb(bytes)]),
-                    s.t("eta_seconds", &[&seconds])
-                ))),
                 Report::CopyDone { files, seconds } => {
                     w.send(UiEvent::Notify(s.t("sync_done", &[&files, &format!("{seconds:.1}")])))
                 }
@@ -308,8 +296,8 @@ struct Ui {
     auto_sync: bool,
     menu: Menu,
     header: MenuItem,
-    /// one line per signed-out account: how long ago it signed in (for the usage limits)
-    sign_in_lines: Vec<MenuItem>,
+    /// one line per account: how long ago it signed in (if signed out) and its usage limits
+    account_lines: Vec<MenuItem>,
     watch: CheckMenuItem,
     move_to: Submenu,
     move_items: Vec<(CheckMenuItem, Account)>,
@@ -374,7 +362,7 @@ impl Ui {
             auto_sync: true,
             menu,
             header,
-            sign_in_lines: Vec::new(),
+            account_lines: Vec::new(),
             watch,
             move_to,
             move_items: Vec::new(),
@@ -482,22 +470,17 @@ impl Ui {
             }
             None => self.estimate.set_text("—"),
         }
-        for item in self.sign_in_lines.drain(..) {
+        for item in self.account_lines.drain(..) {
             let _ = self.menu.remove(&item);
         }
         if let Ok(list) = &accounts {
-            let mut out: Vec<&Account> = list.iter().filter(|a| !a.signed_in && a.signed_in_ago.is_some()).collect();
-            out.sort_by_key(|a| a.signed_in_ago);
-            for (i, a) in out.into_iter().enumerate() {
-                let secs = a.signed_in_ago.unwrap_or(0);
-                let text = if secs >= 86400 {
-                    self.t("last_signin_days", &[&account_name(a), &(secs / 86400)])
-                } else {
-                    self.t("last_signin", &[&account_name(a), &(secs / 3600), &(secs % 3600 / 60)])
-                };
+            // the signed-in account first, then the latest sign-in first
+            let mut lines: Vec<(&Account, String)> = list.iter().filter_map(|a| Some((a, self.account_line(a)?))).collect();
+            lines.sort_by_key(|(a, _)| (!a.signed_in, a.signed_in_ago.unwrap_or(i64::MAX)));
+            for (i, (_, text)) in lines.into_iter().enumerate() {
                 let item = MenuItem::new(text, false, None);
                 let _ = self.menu.insert(&item, 1 + i); // right below the status line
-                self.sign_in_lines.push(item);
+                self.account_lines.push(item);
             }
         }
         for (item, _) in self.move_items.drain(..) {
@@ -522,6 +505,66 @@ impl Ui {
         }
     }
 
+    /// e.g. "Kim (1a2b3c4d)  ·  signed in 2 h 13 min ago  ·  5-hour limit 72%, weekly 17%"
+    fn account_line(&self, a: &Account) -> Option<String> {
+        let name = account_name(a);
+        let mut line = match a.signed_in_ago {
+            _ if a.signed_in => format!("{name}  {}", self.t("signed_in_tag", &[])),
+            Some(secs) if secs >= 86400 => self.t("last_signin_days", &[&name, &(secs / 86400)]),
+            Some(secs) => self.t("last_signin", &[&name, &(secs / 3600), &(secs % 3600 / 60)]),
+            None => name,
+        };
+        match &a.usage {
+            Some(u) => {
+                line += &format!("  ·  {}", self.t("usage", &[&u.five_hour, &u.weekly]));
+                if let Some(secs) = u.resets_in {
+                    let min = (secs + 59) / 60;
+                    line += &format!("  ·  {}", self.t("usage_resets", &[&(min / 60), &(min % 60)]));
+                }
+            }
+            None if a.signed_in || a.signed_in_ago.is_none() => return None, // nothing to tell
+            None => {}
+        }
+        Some(line)
+    }
+
+    /// Opens the window where every account can be given a name.
+    fn open_names(&self, proxy: &EventLoopProxy<UiEvent>) {
+        let settings = core::load_settings();
+        let list = core::resolve_data_dir(None).and_then(|d| {
+            let log = core::resolve_app_log(&d, None);
+            core::accounts(&d, log.as_deref(), &settings)
+        });
+        let list = match list {
+            Ok(l) if !l.is_empty() => l,
+            _ => {
+                dialog("CCDC", &self.t("accounts_error", &[]), false);
+                return;
+            }
+        };
+        let rows = list
+            .into_iter()
+            .map(|a| {
+                let mut label = self.t("account_label", &[&core::short(&a.account), &a.sessions]);
+                if a.signed_in {
+                    label += &format!("  {}", self.t("signed_in_tag", &[]));
+                }
+                names::Row { account: a.account, label, name: a.alias }
+            })
+            .collect();
+        let texts = names::Texts {
+            title: self.t("names_title", &[]),
+            hint: self.t("names_hint", &[]),
+            save: self.t("btn_save", &[]),
+            cancel: self.t("btn_cancel", &[]),
+            rtl: self.strings.lang == "ar",
+        };
+        let proxy = proxy.clone();
+        names::open(texts, rows, move |n| {
+            let _ = proxy.send_event(UiEvent::SaveNames(n));
+        });
+    }
+
     /// Puts "move now" (copies deleted after sign-in) or "sync all accounts"
     /// (copies kept) in the menu, right below auto sync.
     fn show_move(&mut self, show: bool) {
@@ -535,7 +578,7 @@ impl Ui {
         self.move_shown = show;
     }
 
-    /// Right below auto sync (the sign-in lines above it come and go).
+    /// Right below auto sync (the account lines above it come and go).
     fn move_pos(&self) -> usize {
         self.menu.items().iter().position(|i| i.id() == self.watch.id()).map_or(3, |p| p + 1)
     }
@@ -626,7 +669,6 @@ pub fn run() {
         match event {
             Event::NewEvents(StartCause::Init) => {
                 ui.create_tray();
-                notify(&ui.t("started", &[]));
                 let _ = tx.send(Cmd::Refresh);
                 last_refresh = Instant::now();
             }
@@ -646,6 +688,13 @@ pub fn run() {
             }
             Event::UserEvent(UiEvent::Notify(text)) => notify(&text),
             Event::UserEvent(UiEvent::MoveDone(text, _ok)) => notify(&text),
+            Event::UserEvent(UiEvent::SaveNames(n)) => {
+                if let Err(e) = core::save_names(&n) {
+                    core::log(&format!("account names not saved: {e}"));
+                    dialog("CCDC", &ui.t("settings_unreadable", &[]), false);
+                }
+                let _ = tx.send(Cmd::Refresh);
+            }
             Event::UserEvent(UiEvent::LowDisk { need, free }) => {
                 dialog(&ui.t("lowdisk_title", &[]), &ui.t("lowdisk_body", &[&core::mb(need), &core::mb(free)]), false);
             }
@@ -691,18 +740,7 @@ pub fn run() {
                 } else if id == *ui.log.id() {
                     platform::open_text_file(&platform::state_dir().join("watch.log"));
                 } else if id == *ui.alias.id() {
-                    // fill in the accounts on first use, so there is something to name
-                    let s = core::load_settings();
-                    if s.aliases.is_empty() {
-                        if let Ok(d) = core::resolve_data_dir(None) {
-                            if let Ok(list) = core::accounts(&d, None, &s) {
-                                let m: serde_json::Map<String, Value> =
-                                    list.iter().map(|a| (core::short(&a.account).to_string(), json!(""))).collect();
-                                ui.save("aliases", Value::Object(m));
-                            }
-                        }
-                    }
-                    platform::open_text_file(&core::settings_file());
+                    ui.open_names(&proxy);
                 } else if id == *ui.quit.id() {
                     // let a running copy finish (up to 30 s)
                     let t0 = Instant::now();
