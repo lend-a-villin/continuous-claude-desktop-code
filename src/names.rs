@@ -42,15 +42,20 @@ mod win {
     use std::sync::atomic::{AtomicBool, Ordering};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateFontIndirectW, DeleteObject, GetMonitorInfoW, MonitorFromPoint, COLOR_BTNFACE, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        CreateFontIndirectW, DeleteObject, GetMonitorInfoW, MapWindowPoints, MonitorFromPoint, UpdateWindow, COLOR_BTNFACE, MONITORINFO,
+        MONITOR_DEFAULTTONEAREST,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Controls::SetScrollInfo;
     use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow, SystemParametersInfoForDpi};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
     pub const CLASS: &str = "CCDC.Names";
+    const LIST_CLASS: &str = "CCDC.NamesList";
+    pub const LIST: i32 = 50;
     pub const FIRST_EDIT: i32 = 100;
+    const MAX_LINES: usize = 12; // more accounts than this scroll
     const MAX_NAME: usize = 60;
     static OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -64,7 +69,74 @@ mod win {
             WM_COMMAND if (w & 0xffff) as i32 == IDOK => PostQuitMessage(1),
             WM_COMMAND if (w & 0xffff) as i32 == IDCANCEL => PostQuitMessage(0),
             WM_CLOSE => PostQuitMessage(0),
+            // the wheel also scrolls the list while a button has the focus
+            WM_MOUSEWHEEL => return SendMessageW(GetDlgItem(hwnd, LIST), msg, w, l),
             _ => return DefWindowProcW(hwnd, msg, w, l),
+        }
+        0
+    }
+
+    unsafe fn scroll_info(list: HWND) -> SCROLLINFO {
+        let mut si: SCROLLINFO = std::mem::zeroed();
+        si.cbSize = std::mem::size_of::<SCROLLINFO>() as u32;
+        si.fMask = SIF_ALL;
+        GetScrollInfo(list, SB_VERT, &mut si);
+        si
+    }
+
+    unsafe fn scroll_to(list: HWND, pos: i32) {
+        let mut si = scroll_info(list);
+        let old = si.nPos;
+        si.fMask = SIF_POS;
+        si.nPos = pos.clamp(0, (si.nMax + 1 - si.nPage as i32).max(0));
+        if si.nPos != old {
+            SetScrollInfo(list, SB_VERT, &si, 1);
+            let flags = SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE;
+            ScrollWindowEx(list, 0, old - si.nPos, null(), null(), null_mut(), null_mut(), flags);
+            UpdateWindow(list);
+        }
+    }
+
+    // The accounts: a panel that scrolls with the bar, the wheel, and to the text box that gets the focus (Tab).
+    unsafe extern "system" fn list_proc(list: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        match msg {
+            WM_VSCROLL => {
+                let si = scroll_info(list);
+                let page = si.nPage as i32;
+                let line = page / MAX_LINES as i32;
+                scroll_to(
+                    list,
+                    match (w & 0xffff) as i32 {
+                        SB_LINEUP => si.nPos - line,
+                        SB_LINEDOWN => si.nPos + line,
+                        SB_PAGEUP => si.nPos - page,
+                        SB_PAGEDOWN => si.nPos + page,
+                        SB_THUMBTRACK | SB_THUMBPOSITION => si.nTrackPos,
+                        SB_TOP => 0,
+                        SB_BOTTOM => si.nMax,
+                        _ => si.nPos,
+                    },
+                );
+            }
+            WM_MOUSEWHEEL => {
+                let si = scroll_info(list);
+                let notches = ((w >> 16) & 0xffff) as u16 as i16 as i32; // 120 = one notch
+                scroll_to(list, si.nPos - notches * (si.nPage as i32 / 4) / 120);
+            }
+            WM_COMMAND if ((w >> 16) & 0xffff) as u32 == EN_SETFOCUS => {
+                let mut r: RECT = std::mem::zeroed();
+                let mut view: RECT = std::mem::zeroed();
+                GetWindowRect(l as HWND, &mut r);
+                MapWindowPoints(null_mut(), list, &mut r as *mut RECT as *mut POINT, 2);
+                GetClientRect(list, &mut view);
+                let pos = scroll_info(list).nPos;
+                if r.top < 0 {
+                    scroll_to(list, pos + r.top);
+                } else if r.bottom > view.bottom {
+                    scroll_to(list, pos + r.bottom - view.bottom);
+                }
+            }
+            _ => return DefWindowProcW(list, msg, w, l),
         }
         0
     }
@@ -96,6 +168,10 @@ mod win {
         wc.hbrBackground = (COLOR_BTNFACE + 1) as usize as _;
         wc.lpszClassName = class.as_ptr();
         RegisterClassW(&wc); // fails harmlessly the second time
+        let list_class = wide(LIST_CLASS);
+        wc.lpfnWndProc = Some(list_proc);
+        wc.lpszClassName = list_class.as_ptr();
+        RegisterClassW(&wc);
 
         // on the screen with the pointer, where the menu was
         let mut pt: POINT = std::mem::zeroed();
@@ -125,23 +201,24 @@ mod win {
         ncm.lfMessageFont.lfWeight = 700;
         let bold = CreateFontIndirectW(&ncm.lfMessageFont);
 
-        // layout: hint, then rows of label + text box (more columns when the screen is too low), then buttons
+        // layout: hint, then the list with a label + text box per account, then buttons
         const PAD: i32 = 16;
         const LABEL_W: i32 = 290;
         const EDIT_W: i32 = 210;
         const ROW_H: i32 = 34;
         const HINT_H: i32 = 40;
         const BUTTON_W: i32 = 100;
-        let column_w = LABEL_W + EDIT_W + PAD;
         let screen_h = (work.bottom - work.top) * 96 / dpi as i32;
-        let per_column = ((screen_h - HINT_H - 160) / ROW_H).max(1) as usize;
-        let columns = rows.len().div_ceil(per_column).max(1) as i32;
-        let lines = rows.len().min(per_column) as i32;
-        let width = PAD + columns * column_w;
+        let fit = ((screen_h - HINT_H - 160) / ROW_H).max(1) as usize;
+        let lines = rows.len().min(fit).min(MAX_LINES);
+        let scrolls = rows.len() > lines;
+        let lines = lines as i32;
+        let list_w = LABEL_W + EDIT_W + if scrolls { 28 } else { 0 }; // room for the scroll bar
+        let width = PAD + list_w + PAD;
         let buttons_y = PAD + HINT_H + lines * ROW_H + 8;
         let height = buttons_y + 30 + PAD;
 
-        let add = |class: &str, text: &str, style: u32, ex: u32, id: i32, x: i32, y: i32, w: i32, h: i32| -> HWND {
+        let add = |parent: HWND, class: &str, text: &str, style: u32, ex: u32, id: i32, x: i32, y: i32, w: i32, h: i32| -> HWND {
             let c = CreateWindowExW(
                 ex,
                 wide(class).as_ptr(),
@@ -151,7 +228,7 @@ mod win {
                 px(y),
                 px(w),
                 px(h),
-                hwnd,
+                parent,
                 id as usize as _,
                 inst,
                 null(),
@@ -163,24 +240,42 @@ mod win {
         const SS_ENDELLIPSIS: u32 = 0x4000;
         const EM_SETLIMITTEXT: u32 = 0xc5;
         const EM_SETSEL: u32 = 0xb1;
-        add("STATIC", &texts.hint, SS_NOPREFIX, 0, -1, PAD, PAD, width - 2 * PAD, HINT_H - 4);
+        add(hwnd, "STATIC", &texts.hint, SS_NOPREFIX, 0, -1, PAD, PAD, width - 2 * PAD, HINT_H - 4);
+        let bar = if scrolls { WS_VSCROLL } else { 0 };
+        let list = add(hwnd, LIST_CLASS, "", bar, WS_EX_CONTROLPARENT, LIST, PAD, PAD + HINT_H, list_w, lines * ROW_H);
+        if scrolls {
+            let mut si: SCROLLINFO = std::mem::zeroed();
+            si.cbSize = std::mem::size_of::<SCROLLINFO>() as u32;
+            si.fMask = SIF_RANGE | SIF_PAGE;
+            si.nMax = px(rows.len() as i32 * ROW_H) - 1;
+            si.nPage = px(lines * ROW_H) as u32;
+            SetScrollInfo(list, SB_VERT, &si, 0);
+        }
         let mut edits = Vec::new();
         for (i, r) in rows.iter().enumerate() {
-            let x = PAD + (i / per_column) as i32 * column_w;
-            let y = PAD + HINT_H + (i % per_column) as i32 * ROW_H;
-            let label = add("STATIC", &r.label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, -1, x, y + 4, LABEL_W - 8, 20);
+            let y = i as i32 * ROW_H;
+            let label = add(list, "STATIC", &r.label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, -1, 0, y + 4, LABEL_W - 8, 20);
             if r.current {
                 SendMessageW(label, WM_SETFONT, bold as usize, 1);
             }
             let e = add(
-                "EDIT", &r.name, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, FIRST_EDIT + i as i32, x + LABEL_W, y, EDIT_W, 25,
+                list,
+                "EDIT",
+                &r.name,
+                WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                WS_EX_CLIENTEDGE,
+                FIRST_EDIT + i as i32,
+                LABEL_W,
+                y,
+                EDIT_W,
+                25,
             );
             SendMessageW(e, EM_SETLIMITTEXT, MAX_NAME, 0);
             edits.push(e);
         }
         let x = width - PAD - 2 * BUTTON_W - 8;
-        add("BUTTON", &texts.save, WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK, x, buttons_y, BUTTON_W, 30);
-        add("BUTTON", &texts.cancel, WS_TABSTOP, 0, IDCANCEL, x + BUTTON_W + 8, buttons_y, BUTTON_W, 30);
+        add(hwnd, "BUTTON", &texts.save, WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK, x, buttons_y, BUTTON_W, 30);
+        add(hwnd, "BUTTON", &texts.cancel, WS_TABSTOP, 0, IDCANCEL, x + BUTTON_W + 8, buttons_y, BUTTON_W, 30);
 
         let mut r = RECT { left: 0, top: 0, right: px(width), bottom: px(height) };
         AdjustWindowRectExForDpi(&mut r, style, 0, ex, dpi);
@@ -225,28 +320,85 @@ mod win {
         use super::*;
         use std::time::Duration;
 
+        /// Waits until the window is shown, with every control in it.
+        fn wait_for_window() -> HWND {
+            for _ in 0..100 {
+                std::thread::sleep(Duration::from_millis(50));
+                unsafe {
+                    let hwnd = FindWindowW(wide(CLASS).as_ptr(), null());
+                    if !hwnd.is_null() && IsWindowVisible(hwnd) != 0 {
+                        return hwnd;
+                    }
+                }
+            }
+            panic!("the window did not open");
+        }
+
+        fn rect(hwnd: HWND) -> RECT {
+            unsafe {
+                let mut r: RECT = std::mem::zeroed();
+                GetWindowRect(hwnd, &mut r);
+                r
+            }
+        }
+
+        // one test: only one window can be open at a time
         #[test]
-        fn names_window_saves_and_cancels() {
+        fn names_window() {
+            saves_and_cancels();
+            sixty_accounts_scroll();
+        }
+
+        fn sixty_accounts_scroll() {
+            const N: i32 = 60;
+            let t = std::thread::spawn(|| {
+                let texts = Texts { title: "t".into(), hint: "h".into(), save: "s".into(), cancel: "c".into(), rtl: false };
+                let rows: Vec<Row> =
+                    (0..N).map(|i| Row { account: i.to_string(), label: i.to_string(), name: format!("n{i}"), current: i == 0 }).collect();
+                ask(&texts, &rows)
+            });
+            let hwnd = wait_for_window();
+            unsafe {
+                let list = GetDlgItem(hwnd, LIST);
+                let (first, last) = (GetDlgItem(list, FIRST_EDIT), GetDlgItem(list, FIRST_EDIT + N - 1));
+                let shown = |e: HWND| rect(e).top >= rect(list).top && rect(e).bottom <= rect(list).bottom;
+                // the buttons stay below the list, inside a window of ordinary height
+                assert!(rect(GetDlgItem(hwnd, IDOK)).top >= rect(list).bottom);
+                assert!(rect(GetDlgItem(hwnd, IDOK)).bottom <= rect(hwnd).bottom);
+                assert!(rect(hwnd).bottom - rect(hwnd).top < 700 * GetDpiForWindow(hwnd) as i32 / 96);
+                assert!(shown(first) && !shown(last));
+                // Tab to the last text box: it scrolls into view
+                let focus = |e: HWND, i: i32| {
+                    SendMessageW(list, WM_COMMAND, (EN_SETFOCUS as usize) << 16 | (FIRST_EDIT + i) as usize, e as isize);
+                };
+                focus(last, N - 1);
+                assert!(shown(last) && !shown(first));
+                focus(first, 0);
+                assert!(shown(first) && !shown(last));
+                // the scroll bar and the wheel
+                SendMessageW(list, WM_VSCROLL, SB_BOTTOM as usize, 0);
+                assert!(shown(last));
+                SendMessageW(hwnd, WM_MOUSEWHEEL, (120 * 100) << 16, 0);
+                assert!(shown(first));
+                SendMessageW(last, WM_SETTEXT, 0, wide("new").as_ptr() as isize);
+                PostMessageW(hwnd, WM_COMMAND, IDOK as usize, 0);
+            }
+            let got = t.join().unwrap().unwrap();
+            assert_eq!(got.len(), N as usize);
+            assert_eq!(got[0].1, "n0");
+            assert_eq!(got[N as usize - 1], ((N - 1).to_string(), "new".to_string()));
+        }
+
+        fn saves_and_cancels() {
             let row = |a: &str, name: &str| Row { account: a.into(), label: a.into(), name: name.into(), current: a == "a" };
             for (button, want) in [(IDOK, Some("새 이름")), (IDCANCEL, None)] {
                 let t = std::thread::spawn(move || {
                     let texts = Texts { title: "t".into(), hint: "h".into(), save: "s".into(), cancel: "c".into(), rtl: false };
                     ask(&texts, &[row("a", "old"), row("b", "kept")])
                 });
-                // wait until the last control (Cancel) is there
-                let mut hwnd = null_mut();
-                for _ in 0..100 {
-                    std::thread::sleep(Duration::from_millis(50));
-                    unsafe {
-                        hwnd = FindWindowW(wide(CLASS).as_ptr(), null());
-                        if !hwnd.is_null() && IsWindowVisible(hwnd) != 0 {
-                            break;
-                        }
-                    }
-                }
-                assert!(!hwnd.is_null(), "the window did not open");
+                let hwnd = wait_for_window();
                 unsafe {
-                    SendMessageW(GetDlgItem(hwnd, FIRST_EDIT), WM_SETTEXT, 0, wide(" 새 이름 ").as_ptr() as isize);
+                    SendMessageW(GetDlgItem(GetDlgItem(hwnd, LIST), FIRST_EDIT), WM_SETTEXT, 0, wide(" 새 이름 ").as_ptr() as isize);
                     PostMessageW(hwnd, WM_COMMAND, button as usize, 0);
                 }
                 let got = t.join().unwrap();
@@ -317,7 +469,10 @@ pub fn open(texts: Texts, rows: Vec<Row>, save: impl Fn(Names) + Send + 'static)
     let hint = gtk::Label::new(Some(&texts.hint));
     hint.set_line_wrap(true);
     hint.set_xalign(0.0);
-    grid.attach(&hint, 0, 0, 2, 1);
+    hint.set_margin_start(12);
+    hint.set_margin_end(12);
+    hint.set_margin_top(12);
+    let many = rows.len() > 12;
     let mut entries = Vec::new();
     for (i, r) in rows.into_iter().enumerate() {
         let label = gtk::Label::new(Some(&r.label));
@@ -333,7 +488,18 @@ pub fn open(texts: Texts, rows: Vec<Row>, save: impl Fn(Names) + Send + 'static)
         grid.attach(&entry, 1, i as i32 + 1, 1, 1);
         entries.push((r.account, entry));
     }
-    d.content_area().add(&grid);
+    d.content_area().add(&hint);
+    if many {
+        // about 12 accounts at a time; the box that gets the focus scrolls into view
+        let scrolled = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+        scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        scrolled.set_min_content_height(480);
+        scrolled.add(&grid);
+        grid.set_focus_vadjustment(&scrolled.vadjustment());
+        d.content_area().add(&scrolled);
+    } else {
+        d.content_area().add(&grid);
+    }
     d.connect_response(move |d, response| {
         if response == gtk::ResponseType::Accept {
             save(entries.iter().map(|(a, e)| (a.clone(), e.text().trim().to_string())).collect());
