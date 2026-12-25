@@ -19,6 +19,9 @@ pub struct Row {
     pub account: String,
     pub label: String,
     pub name: String,
+    /// the account signed in now: its label is bold (macOS lists cannot do that)
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub current: bool,
 }
 
 pub type Names = Vec<(String, String)>;
@@ -119,10 +122,12 @@ mod win {
         ncm.cbSize = std::mem::size_of::<NONCLIENTMETRICSW>() as u32;
         SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &mut ncm as *mut _ as *mut _, 0, dpi);
         let font = CreateFontIndirectW(&ncm.lfMessageFont);
+        ncm.lfMessageFont.lfWeight = 700;
+        let bold = CreateFontIndirectW(&ncm.lfMessageFont);
 
         // layout: hint, then rows of label + text box (more columns when the screen is too low), then buttons
         const PAD: i32 = 16;
-        const LABEL_W: i32 = 230;
+        const LABEL_W: i32 = 290;
         const EDIT_W: i32 = 210;
         const ROW_H: i32 = 34;
         const HINT_H: i32 = 40;
@@ -163,7 +168,10 @@ mod win {
         for (i, r) in rows.iter().enumerate() {
             let x = PAD + (i / per_column) as i32 * column_w;
             let y = PAD + HINT_H + (i % per_column) as i32 * ROW_H;
-            add("STATIC", &r.label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, -1, x, y + 4, LABEL_W - 8, 20);
+            let label = add("STATIC", &r.label, SS_NOPREFIX | SS_ENDELLIPSIS, 0, -1, x, y + 4, LABEL_W - 8, 20);
+            if r.current {
+                SendMessageW(label, WM_SETFONT, bold as usize, 1);
+            }
             let e = add(
                 "EDIT", &r.name, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, FIRST_EDIT + i as i32, x + LABEL_W, y, EDIT_W, 25,
             );
@@ -208,6 +216,7 @@ mod win {
         });
         DestroyWindow(hwnd);
         DeleteObject(font as _);
+        DeleteObject(bold as _);
         names
     }
 
@@ -218,7 +227,7 @@ mod win {
 
         #[test]
         fn names_window_saves_and_cancels() {
-            let row = |a: &str, name: &str| Row { account: a.into(), label: a.into(), name: name.into() };
+            let row = |a: &str, name: &str| Row { account: a.into(), label: a.into(), name: name.into(), current: a == "a" };
             for (button, want) in [(IDOK, Some("새 이름")), (IDCANCEL, None)] {
                 let t = std::thread::spawn(move || {
                     let texts = Texts { title: "t".into(), hint: "h".into(), save: "s".into(), cancel: "c".into(), rtl: false };
@@ -313,6 +322,9 @@ pub fn open(texts: Texts, rows: Vec<Row>, save: impl Fn(Names) + Send + 'static)
     for (i, r) in rows.into_iter().enumerate() {
         let label = gtk::Label::new(Some(&r.label));
         label.set_xalign(0.0);
+        if r.current {
+            label.set_markup(&format!("<b>{}</b>", gtk::glib::markup_escape_text(&r.label)));
+        }
         let entry = gtk::Entry::new();
         entry.set_text(&r.name);
         entry.set_max_length(60);
